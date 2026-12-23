@@ -75,7 +75,7 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 a { color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
@@ -258,6 +258,28 @@ details.more > .more-body { margin-top: 14px; display: grid; gap: 14px; }
 .toolbar { display: flex; align-items: center; gap: 4px; margin-top: 22px; flex-wrap: wrap; }
 .toolbar .grow { flex: 1; }
 
+.menu { position: relative; }
+.menu > summary { list-style: none; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu[open] > summary { background: var(--hover); color: var(--ink); }
+.menu-list {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; min-width: 220px; padding: 5px;
+  background: var(--panel); border: 1px solid var(--line-2); border-radius: 11px; box-shadow: var(--shadow);
+}
+.menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px;
+  background: none; cursor: pointer; text-align: left; text-decoration: none; font-size: 14px;
+}
+.menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--hover); }
+.menu-item:disabled { opacity: 0.45; cursor: default; }
+.menu-item.bad { color: var(--rec); }
+.rename { display: flex; gap: 8px; flex-wrap: wrap; }
+.rename .input { flex: 1; min-width: 200px; font-size: 20px; font-weight: 600; padding: 8px 12px; }
+
+.editor { padding-top: 22px; display: grid; gap: 14px; }
+.editor textarea { min-height: 52vh; resize: vertical; font: 15px/1.7 var(--sans); padding: 16px 18px; tab-size: 2; }
+.editor .actions { gap: 8px; }
+
 .prose { font-size: 16.5px; line-height: 1.75; padding-top: 10px; overflow-wrap: break-word; }
 .prose h1 { font-size: 22px; margin: 1.6em 0 .4em; letter-spacing: -0.01em; }
 .prose h2 { font-size: 13px; font-weight: 600; color: var(--ink-3); letter-spacing: 0.04em; text-transform: uppercase; margin: 2.4em 0 .7em; }
@@ -363,6 +385,9 @@ mark { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(
   transition: opacity .2s, transform .2s; max-width: calc(100vw - 32px);
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.act { display: flex; gap: 16px; align-items: center; }
+.toast.show.act { pointer-events: auto; }
+.toast button { border: 0; background: none; padding: 0; cursor: pointer; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 
 /* ------------------------------------------------------------ mobile */
 .back { display: none; }
@@ -376,6 +401,11 @@ mark { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(
   .job > .back { display: flex; width: max-content; }
   .job { padding-top: 6vh; }
   .row { grid-template-columns: 1fr; }
+  /* Tabs on one line, the buttons on the next, and menus as wide as both. */
+  .toolbar { position: relative; }
+  .toolbar .grow { flex-basis: 100%; height: 0; }
+  .menu { position: static; }
+  .menu-list { left: 0; }
   .toolbar .btn.ghost span, .practise-bar .btn.ghost span { display: none; }
   .set-row { grid-template-columns: 1fr; }
   .deck { padding: 20px 18px; }
@@ -427,6 +457,9 @@ mark { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
   <symbol id="i-cards" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="13" height="13" rx="2"/><path d="M7.5 6.5v-1a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.5 19.5h3.6L19 8.6a1.9 1.9 0 0 0 0-2.7l-.9-.9a1.9 1.9 0 0 0-2.7 0L4.5 15.9zM13.5 7l3.5 3.5"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M6 12v.01M12 12v.01M18 12v.01" stroke-width="2.75"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.5 11v5M13.5 11v5"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 8.5v4.5M12 16.5v.01"/><path d="M10.3 4.2 3 17a2 2 0 0 0 1.7 3h14.6a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/></symbol>
 </svg>
 
@@ -475,12 +508,20 @@ async function api(path, body) {
 }
 
 let toastTimer;
-function toast(msg) {
+// `action` is {label, run}: a button in the toast, which then stays longer.
+function toast(msg, action) {
   const t = $("#toast");
   t.textContent = msg;
+  t.classList.toggle("act", !!action);
+  if (action) {
+    const b = document.createElement("button");
+    b.textContent = action.label;
+    b.onclick = () => { t.classList.remove("show"); action.run(); };
+    t.append(b);
+  }
   t.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+  toastTimer = setTimeout(() => t.classList.remove("show"), action ? 10000 : 2600);
 }
 
 function clock(sec) {
@@ -678,6 +719,9 @@ function render() {
   app.dataset.pane = r.name === "home" ? "side" : "main";
   renderSide();
   const main = $("#main");
+  // Something finishing in the background must not wipe out half-typed text.
+  if (r.name === "session" && main.dataset.session === r.id &&
+      ($("#rename-form") || (editing && r.tab === "notes" && $("#editor")))) return;
   if (r.name === "session") return renderSession(main, r.id, r.tab, r.at);
   if (r.name === "search") return renderSearch(main, r.q);
   if (r.name === "settings") return renderSettings(main);
@@ -912,6 +956,11 @@ function tick() {
 }
 
 /* ---------------------------------------------------------------- session */
+// Notes being corrected by hand: {id, base, original, draft, error}. The draft
+// survives a look at the transcript, which is where most corrections come from.
+let editing = null;
+const unsaved = () => !!editing && editing.draft !== editing.original;
+
 async function renderSession(main, id, tab, at) {
   let s = detailCache.get(id);
   if (!s) {
@@ -926,6 +975,16 @@ async function renderSession(main, id, tab, at) {
   const meta = [d ? `${dayLabel(d)}, ${time(d)}` : "", length(s.duration)].filter(Boolean).join(" · ");
   const q = encodeURIComponent(id);
 
+  const writing = !!editing && editing.id === id;
+  const inUse = s.recording || (busy() && (S.job.session === id || S.job.kind === "catchup"));
+  const off = inUse ? ' disabled title="NoteTaker is working on this class"' : "";
+  const more = writing ? "" : `<details class="menu"><summary class="btn ghost" title="More" aria-label="More">${icon("more")}</summary>
+      <div class="menu-list">
+        <button class="menu-item" data-action="rename"${off}>${icon("edit")}Rename</button>
+        ${s.notes && s.hasTranscript ? `<button class="menu-item" data-action="rewrite"${busy() ? " disabled" : ""}>${icon("redo")}Write the notes again</button>` : ""}
+        <button class="menu-item bad" data-action="delete"${off}>${icon("trash")}Delete this class</button>
+      </div></details>`;
+
   const tools = `<div class="toolbar">
       <div class="seg small" role="tablist">
         <button role="tab" data-tab="notes" aria-selected="${tab === "notes"}">Notes</button>
@@ -933,9 +992,10 @@ async function renderSession(main, id, tab, at) {
         <button role="tab" data-tab="practise" aria-selected="${tab === "practise"}"${s.notes ? "" : " disabled"}>Practise</button>
       </div>
       <span class="grow"></span>
-      ${s.notes && tab === "notes" ? `<button class="btn ghost" data-action="copy" title="Copy notes" aria-label="Copy notes">${icon("copy")}<span>Copy</span></button>
+      ${s.notes && tab === "notes" && !writing ? `<button class="btn ghost" data-action="edit"${off || ' title="Correct these notes"'} aria-label="Edit notes">${icon("edit")}<span>Edit</span></button>
+      <button class="btn ghost" data-action="copy" title="Copy notes" aria-label="Copy notes">${icon("copy")}<span>Copy</span></button>
       <a class="btn ghost" href="/api/sessions/${q}/download?kind=md" download title="Download as a Markdown file" aria-label="Download notes">${icon("download")}<span>Download</span></a>` : ""}
-      ${s.notes && s.hasTranscript && tab === "notes" ? `<button class="btn ghost" data-action="rewrite" title="Write the notes again" aria-label="Write the notes again"${busy() ? " disabled" : ""}>${icon("redo")}<span>Rewrite</span></button>` : ""}
+      ${more}
     </div>`;
 
   main.innerHTML = `<article class="view">${backBtn()}
@@ -965,8 +1025,72 @@ async function renderSession(main, id, tab, at) {
     return;
   }
   if (tab === "practise") return renderPractise(body, s);
+  if (writing) return drawEditor(body, s);
   if (s.notes) { body.innerHTML = `<div class="prose">${markdown(s.notes)}</div>`; return; }
   body.innerHTML = emptyNotes(s);
+}
+
+function drawEditor(body, s) {
+  body.innerHTML = `<form class="editor" id="editor">
+    <p class="hint">Lines starting with <code>-</code> are points, and <code>##</code> starts a heading. You can look at the Transcript and come back.</p>
+    <textarea class="input" id="edit-text" aria-label="Notes" spellcheck="true"></textarea>
+    ${editing.error ? `<div class="warn-line" role="alert">${icon("alert")}<span>${esc(editing.error)}</span></div>` : ""}
+    <div class="actions">
+      <button class="btn primary" type="submit">Save</button>
+      <button class="btn" type="button" data-action="edit-cancel">Cancel</button>
+      ${s.previous ? `<button class="btn ghost" type="button" data-action="edit-previous">Bring back the version before</button>` : ""}
+    </div></form>`;
+  $("#edit-text").value = editing.draft;
+}
+
+async function changeClass(id, action, body) {
+  const data = await api(`/api/sessions/${encodeURIComponent(id)}/${action}`, body || {});
+  detailCache.delete(id);
+  if (data.id) detailCache.set(id, data);
+  schedulePoll(0);  // the list shows it too
+  return data;
+}
+
+async function saveEdit() {
+  const { id, base, draft } = editing;
+  try {
+    await changeClass(id, "notes", { notes: draft, base });
+    editing = null; quiz = null;
+    toast("Saved");
+  } catch (e) {
+    if (!editing) return;
+    editing.error = /changed while/.test(e.message)
+      ? "These notes were written again while you were editing. Copy your text, press Cancel to see the new notes, then paste in what you need."
+      : e.message;
+  }
+  if (route().id === id) renderSession($("#main"), id, route().tab);
+}
+
+function startRename(s) {
+  const head = $(".doc-head .h1");
+  head.outerHTML = `<form class="rename" id="rename-form"><input class="input" id="rename-text" maxlength="200" aria-label="Class name" autocomplete="off">
+    <button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-action="rename-cancel">Cancel</button></form>`;
+  const box = $("#rename-text"); box.value = s.title; box.focus(); box.select();
+}
+
+async function saveRename() {
+  const id = route().id;
+  try {
+    await changeClass(id, "rename", { title: $("#rename-text").value });
+    renderSession($("#main"), id, route().tab);
+  } catch (e) { toast(e.message); }
+}
+
+async function deleteClass(s) {
+  try {
+    await changeClass(s.id, "delete");
+    S.sessions = S.sessions.filter((x) => x.id !== s.id);
+    go("#/");
+    toast(`Deleted ${s.title}`, { label: "Undo", run: async () => {
+      try { await changeClass(s.id, "restore"); go(sessionHash(s.id)); }
+      catch (e) { toast(e.message); }
+    } });
+  } catch (e) { toast(e.message); }
 }
 
 function emptyNotes(s) {
@@ -1278,6 +1402,7 @@ document.addEventListener("click", async (ev) => {
 
   const a = t.dataset.action;
   const r = route();
+  const menu = t.closest(".menu"); if (menu) menu.open = false;
   if (a === "stop") {
     if (S.job.kind === "record" || confirm("Cancel this? Anything already saved is kept.")) {
       try { const { job } = await api("/api/job/stop", {}); S.job = job; S.polledAt = Date.now(); renderJob($("#main")); renderSide(); }
@@ -1290,7 +1415,27 @@ document.addEventListener("click", async (ev) => {
   } else if (a === "write" && r.name === "session") {
     startJob({ kind: "summarize", session: r.id });
   } else if (a === "rewrite" && r.name === "session") {
-    if (confirm("Write these notes again? The current notes will be replaced.")) startJob({ kind: "summarize", session: r.id, rerun: true });
+    if (confirm("Write these notes again? The current ones are kept as the version before, under Edit.")) startJob({ kind: "summarize", session: r.id, rerun: true });
+  } else if (a === "edit" && r.name === "session") {
+    const s = detailCache.get(r.id);
+    editing = { id: s.id, base: s.notesHash, original: s.notes, draft: s.notes, error: "" };
+    renderSession($("#main"), s.id, "notes").then(() => $("#edit-text")?.focus());
+  } else if (a === "edit-cancel") {
+    if (unsaved() && !confirm("Throw away your changes?")) return;
+    const id = editing.id; editing = null;
+    detailCache.delete(id);  // they may have been written again meanwhile
+    renderSession($("#main"), id, "notes");
+  } else if (a === "edit-previous") {
+    if (unsaved() && !confirm("Replace what you typed with the version before?")) return;
+    editing.draft = detailCache.get(editing.id)?.previous || editing.draft;
+    $("#edit-text").value = editing.draft;
+    toast("Press Save to keep this version");
+  } else if (a === "rename" && r.name === "session") {
+    startRename(detailCache.get(r.id));
+  } else if (a === "rename-cancel") {
+    renderSession($("#main"), r.id, r.tab);
+  } else if (a === "delete" && r.name === "session") {
+    deleteClass(detailCache.get(r.id));
   } else if (a === "quiz-make" && r.name === "session") {
     startJob({ kind: "quiz", session: r.id });
   } else if (a === "quiz-new" && r.name === "session") {
@@ -1304,7 +1449,19 @@ document.addEventListener("click", async (ev) => {
 });
 
 document.addEventListener("toggle", (ev) => { if (ev.target.id === "job-details") detailsOpen = ev.target.open; }, true);
-document.addEventListener("submit", (ev) => { if (ev.target.id === "new-form") { ev.preventDefault(); submitNew(); } });
+document.addEventListener("submit", (ev) => {
+  const run = { "new-form": submitNew, "editor": saveEdit, "rename-form": saveRename }[ev.target.id];
+  if (run) { ev.preventDefault(); run(); }
+});
+document.addEventListener("input", (ev) => { if (ev.target.id === "edit-text" && editing) editing.draft = ev.target.value; });
+// A menu closes on a click elsewhere, or with Escape.
+document.addEventListener("click", (ev) => { document.querySelectorAll(".menu[open]").forEach((m) => { if (!m.contains(ev.target)) m.open = false; }); });
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape") return;
+  const m = $(".menu[open]");
+  if (m) { m.open = false; m.querySelector("summary").focus(); }
+  else if ($("#rename-form")) renderSession($("#main"), route().id, route().tab);
+});
 document.addEventListener("input", (ev) => { if (ev.target.id === "f-title") { form.title = ev.target.value; document.querySelectorAll("[data-subject]").forEach((c) => c.setAttribute("aria-pressed", c.dataset.subject === form.title)); } });
 $("#search").addEventListener("input", renderSide);
 $("#search").addEventListener("keydown", (ev) => {
@@ -1327,7 +1484,19 @@ document.addEventListener("keydown", (ev) => {
   else if (quiz.shown && (ev.key === "1" || ev.key === "ArrowLeft")) quizStep("wrong");
   else if (quiz.shown && (ev.key === "2" || ev.key === "ArrowRight")) quizStep("right");
 });
-window.addEventListener("hashchange", () => { render(); $("#main").scrollTop = 0; });
+window.addEventListener("hashchange", () => {
+  const r = route();
+  if (editing && !(r.name === "session" && r.id === editing.id)) {
+    if (unsaved() && !confirm("Leave without saving your changes to these notes?")) {
+      location.hash = sessionHash(editing.id);
+      return;
+    }
+    editing = null;
+  }
+  render();
+  $("#main").scrollTop = 0;
+});
+window.addEventListener("beforeunload", (ev) => { if (unsaved()) ev.preventDefault(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 setInterval(tick, 500);
 

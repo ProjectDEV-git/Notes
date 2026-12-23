@@ -76,8 +76,18 @@ still written.
 ![Recording: a large timer, time left, and the last lines heard](docs/images/recording.png)
 
 **Reading notes.** Switch between the notes and the full transcript, copy the
-notes, download them as a file, or have them written again. Notes from a video
-show when each point was said; click the time to replay that moment.
+notes, or download them as a file. Notes from a video show when each point was
+said; click the time to replay that moment.
+
+**Correcting notes.** Something misheard? Press **Edit**, fix it, and
+**Save**. You can check the transcript half-way and come back to what you
+typed. The version before is always kept, so writing the notes again never
+costs you your corrections: **Bring back the version before** is in the editor.
+
+**Tidying up.** The **⋯** menu on a class can **Rename** it, write its notes
+again, or **Delete this class**. Deleting asks nothing, because **Undo** is
+right there, and a deleted class can still be brought back for 30 days with
+`notes undelete`.
 
 ![Notes from a video, each point linked to the moment it was said](docs/images/video-notes.png)
 
@@ -173,6 +183,8 @@ notes all        # list every class
 notes search X   # find where X was said, in every class (with video links)
 notes quiz       # practise with questions from your last class's notes
 notes cleanup    # free space: delete old recordings, keep the notes
+notes rename physics Physics week 4   # give a class another name
+notes delete X   # delete a class; notes undelete brings it back for 30 days
 notes check      # confirm your microphone and notes writer work
 notes ui         # open the NoteTaker window in your browser
 notes update     # update NoteTaker and Python dependencies safely
@@ -305,6 +317,9 @@ notetaker show <id> [--transcript]
 notetaker search <words> [-n 5]        # where was this said? every class, with times
 notetaker summarize <id> [--rerun] [--hq] [--level school|university]
 notetaker export <id> [--md|--txt|--html|--pdf] [-o FILE]
+notetaker rename <id> <new title>
+notetaker delete <id> [--yes]          # kept for 30 days
+notetaker undelete [id]                # bring it back, or list what can be
 notetaker lang list|add|edit|remove    # languages your notes are written in
 ```
 
@@ -540,7 +555,10 @@ Recordings live in `~/.local/share/notetaker/sessions/<id>/`
 | `audio.wav` | the recording, kept so you can re-run `--hq` |
 | `transcript.jsonl` | timestamped transcript, written as the class happens |
 | `notes.md` | the key ideas |
+| `notes.previous.md` | the notes before they were last changed |
 | `video.json` | for a video: its link, chapters and any `--from` offset |
+
+Deleted classes wait in `deleted/`, next to `sessions/`, for 30 days.
 
 ---
 

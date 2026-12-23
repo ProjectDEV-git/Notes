@@ -31,6 +31,9 @@ for _words, _argv in [
     (("search", "find"), ["search"]),
     (("quiz", "practice", "practise", "revise", "flashcards"), ["quiz"]),
     (("cleanup", "clean", "tidy"), ["cleanup"]),
+    (("rename",), ["rename"]),
+    (("delete", "remove"), ["delete"]),
+    (("undelete", "restore"), ["undelete"]),
     (("check", "test", "doctor", "setup"), ["check", "--listen"]),
     (("update", "upgrade"), ["update"]),
     (("menu",), ["menu"]),
@@ -55,6 +58,8 @@ notes all          list every class
 notes search X     find where X was said, in every class
 notes quiz         practise with questions from your last class's notes
 notes cleanup      free space: delete old recordings, keep the notes
+notes rename X NEW give a class another name
+notes delete X     delete a class (notes undelete brings it back)
 notes check        confirm the microphone and notes writer work
 notes ui           open the NoteTaker window in your browser
 notes update       update NoteTaker

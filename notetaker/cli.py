@@ -1128,6 +1128,8 @@ def cmd_cleanup(args: argparse.Namespace) -> int:
     """Free space by deleting old recordings. Notes and transcripts stay."""
     from .menu import confirm
 
+    if not args.dry_run:
+        store.purge_trash()
     sessions = store.audio_to_free(args.older_than)
     if not sessions:
         echo(f"[green]Nothing to clean up.[/green] [dim]No finished class older than "
@@ -1160,6 +1162,72 @@ def cmd_cleanup(args: argparse.Namespace) -> int:
         except OSError as exc:
             echo(f"[yellow]could not delete {session.audio_path}: {exc}[/yellow]")
     echo(f"[green]Freed {_size(freed)}.[/green]")
+    return 0
+
+
+def cmd_rename(args: argparse.Namespace) -> int:
+    try:
+        session = store.resolve_session(args.session)
+        renamed = store.rename_session(session.id, " ".join(args.title))
+    except (KeyError, ValueError, store.BusyError) as exc:
+        return fail(_reason(exc))
+    echo(f"[green]renamed:[/green] {session.title} → {renamed.title}")
+    return 0
+
+
+def _reason(exc: Exception) -> str:
+    """str(KeyError) wraps its message in quotes; the student should not see them."""
+    return str(exc.args[0]) if isinstance(exc, KeyError) and exc.args else str(exc)
+
+
+def cmd_delete(args: argparse.Namespace) -> int:
+    """Delete a class. It can be brought back for a month."""
+    from .menu import confirm
+
+    try:
+        session = store.resolve_session(args.session)
+    except KeyError as exc:
+        return fail(_reason(exc))
+    when = session.started_at.replace("T", " ")[:16]
+    if not args.yes:
+        if not sys.stdin.isatty():
+            return fail("add --yes to delete without being asked")
+        if not confirm(f"Delete {session.title} ({when}), with its recording and notes?",
+                       default=False):
+            echo("[dim]Nothing was deleted.[/dim]")
+            return 0
+    try:
+        store.trash_session(session.id)
+    except (KeyError, store.BusyError, OSError) as exc:
+        return fail(f"could not delete it: {_reason(exc)}")
+    echo(f"[green]deleted:[/green] {session.title}\n"
+         f"[dim]Changed your mind? For {store.TRASH_DAYS} days:  notes undelete {session.id}[/dim]")
+    return 0
+
+
+def cmd_undelete(args: argparse.Namespace) -> int:
+    trash = store.list_trash()
+    if not args.session:
+        if not trash:
+            echo("No deleted classes.")
+            return 0
+        echo(f"Deleted classes are kept for {store.TRASH_DAYS} days:")
+        for item in trash:
+            echo(f"  • {item.title} [dim]{item.id}[/dim]")
+        echo("[dim]Bring one back with:  notes undelete NAME[/dim]")
+        return 0
+    needle = args.session.lower()
+    found = [t for t in trash if t.id == args.session] or [
+        t for t in trash if needle in t.id.lower() or needle in t.title.lower()]
+    if not found:
+        return fail(f"no deleted class matching {args.session!r}")
+    if len(found) > 1:
+        return fail(f"{args.session!r} is ambiguous, matches: {', '.join(t.id for t in found[:5])}")
+    try:
+        session = store.restore_session(found[0].id)
+    except (KeyError, OSError) as exc:
+        return fail(f"could not bring it back: {_reason(exc)}")
+    echo(f"[green]back again:[/green] {session.title} [dim]{session.id}[/dim]")
     return 0
 
 
@@ -1597,6 +1665,19 @@ def build_parser() -> argparse.ArgumentParser:
     cleanup.add_argument("--dry-run", action="store_true", help="only show what would go")
     cleanup.add_argument("--yes", "-y", action="store_true", help="do not ask first")
 
+    rename = subparsers.add_parser("rename", help="give a class another name")
+    rename.add_argument("session", help="session id or part of the title")
+    rename.add_argument("title", nargs="+", help="the new name")
+
+    delete = subparsers.add_parser(
+        "delete", help=f"delete a class (it can come back for {store.TRASH_DAYS} days)")
+    delete.add_argument("session", help="session id or part of the title")
+    delete.add_argument("--yes", "-y", action="store_true", help="do not ask first")
+
+    undelete = subparsers.add_parser("undelete", help="bring a deleted class back")
+    undelete.add_argument("session", nargs="?", default=None,
+                          help="session id or part of the title; leave out to list them")
+
     quiz_cmd = subparsers.add_parser(
         "quiz", help="practise with questions and flashcards from a class's notes"
     )
@@ -1675,6 +1756,9 @@ COMMANDS = {
     "summarize": cmd_summarize,
     "export": cmd_export,
     "lang": cmd_lang,
+    "rename": cmd_rename,
+    "delete": cmd_delete,
+    "undelete": cmd_undelete,
 }
 
 

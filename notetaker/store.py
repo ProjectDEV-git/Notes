@@ -17,13 +17,16 @@ See docs/BUILD_PLAN.md phase 5.
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import shutil
 import sqlite3
 import time
 import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterable, Iterator
 
@@ -58,6 +61,17 @@ SCHEMA_VERSION = len(_MIGRATIONS)
 RECORDING_MARKER = "recording"
 RECORDING_STALE_SECONDS = 60.0
 
+# A deleted class waits here, with its database row beside it, so that one
+# wrong click never costs a class.
+TRASH_RECORD = "session.json"
+TRASH_DAYS = 30
+
+TITLE_MAX = 200
+
+
+class BusyError(RuntimeError):
+    """The class is in use, so it cannot be changed right now."""
+
 
 def _migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -69,6 +83,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
         with conn:
             conn.executescript(_MIGRATIONS[step])
             conn.execute(f"PRAGMA user_version = {step + 1}")
+
+
+def trash_dir(db_path: Path | None = None) -> Path:
+    return sessions_dir(db_path).parent / "deleted"
 
 
 def sessions_dir(db_path: Path | None = None) -> Path:
@@ -110,6 +128,11 @@ class Session:
     @property
     def notes_path(self) -> Path:
         return self.directory / "notes.md"
+
+    @property
+    def previous_notes_path(self) -> Path:
+        """The notes as they were before they were last replaced."""
+        return self.directory / "notes.previous.md"
 
     @property
     def chunks_dir(self) -> Path:
@@ -209,6 +232,9 @@ def create_session(
         # Collision only happens if two recordings start in the same minute
         # with the same title; suffix rather than overwrite.
         existing = {r["id"] for r in conn.execute("SELECT id FROM sessions")}
+        # A deleted class may still come back, so its id is taken too.
+        if trash_dir(db_path).is_dir():
+            existing |= {p.name for p in trash_dir(db_path).iterdir()}
         unique_id, suffix = session_id, 2
         while unique_id in existing:
             unique_id = f"{session_id}-{suffix}"
@@ -292,9 +318,134 @@ def resolve_session(selector: str, db_path: Path | None = None) -> Session:
     return matches[0]
 
 
-def delete_session(session_id: str, db_path: Path | None = None) -> None:
-    import shutil
+def rename_session(session_id: str, title: str, db_path: Path | None = None) -> Session:
+    """Give a class another name. Its id, and so its folder, never changes."""
+    title = " ".join(str(title or "").split())
+    if not title:
+        raise ValueError("a class needs a name")
+    if len(title) > TITLE_MAX:
+        raise ValueError(f"that name is too long (at most {TITLE_MAX} characters)")
+    session = _free_session(session_id, db_path)
+    if title == session.title:
+        return session
+    with connect(db_path) as conn:
+        conn.execute("UPDATE sessions SET title = ? WHERE id = ?", (title, session_id))
+        conn.commit()
+    # The notes start with the class name. Change it there too, unless the
+    # student has already written a heading of their own.
+    if session.notes_path.exists():
+        first, newline, rest = session.notes_path.read_text(encoding="utf-8").partition("\n")
+        if first.strip() == f"# {session.title}":
+            write_text_atomic(session.notes_path, f"# {title}{newline}{rest}")
+    return get_session(session_id, db_path=db_path)  # type: ignore[return-value]
 
+
+def _free_session(session_id: str, db_path: Path | None = None) -> Session:
+    session = get_session(session_id, db_path=db_path)
+    if session is None:
+        raise KeyError("that class no longer exists")
+    if session.is_recording:
+        raise BusyError("this class is still being recorded")
+    return session
+
+
+@dataclass
+class Trashed:
+    """A deleted class that can still come back."""
+
+    id: str
+    title: str
+    deleted_at: str
+    row: dict
+
+
+def _read_trash_record(folder: Path) -> Trashed | None:
+    try:
+        data = json.loads((folder / TRASH_RECORD).read_text(encoding="utf-8"))
+        datetime.fromisoformat(data["deleted_at"])
+        row = data["row"]
+        if row["id"] != folder.name:
+            return None
+        return Trashed(row["id"], row["title"], data["deleted_at"], row)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None  # not something NoteTaker put here: leave it alone
+
+
+def list_trash(db_path: Path | None = None) -> list[Trashed]:
+    """Deleted classes that can be brought back, the latest first."""
+    folder = trash_dir(db_path)
+    if not folder.is_dir():
+        return []
+    found = [t for t in map(_read_trash_record, folder.iterdir()) if t]
+    return sorted(found, key=lambda t: (t.deleted_at, t.id), reverse=True)
+
+
+def trash_session(session_id: str, db_path: Path | None = None) -> None:
+    """Delete a class in a way that can be undone for TRASH_DAYS days."""
+    session = _free_session(session_id, db_path)
+    with connect(db_path) as conn:
+        row = dict(conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone())
+    destination = trash_dir(db_path) / session_id
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    record = session.directory / TRASH_RECORD
+    write_text_atomic(record, json.dumps(
+        {"deleted_at": datetime.now().isoformat(timespec="seconds"), "row": row},
+        ensure_ascii=False, indent=1))
+    try:
+        os.replace(session.directory, destination)
+    except OSError:
+        record.unlink(missing_ok=True)
+        raise
+    # The row goes last. If that fails, the folder goes back where it was.
+    try:
+        with connect(db_path) as conn:
+            conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+            conn.commit()
+    except sqlite3.Error:
+        os.replace(destination, session.directory)
+        record.unlink(missing_ok=True)
+        raise
+
+
+def restore_session(session_id: str, db_path: Path | None = None) -> Session:
+    """Bring a deleted class back exactly as it was."""
+    # Looked up in the list rather than used as a path, because the id may
+    # come from outside.
+    trashed = next((t for t in list_trash(db_path) if t.id == session_id), None)
+    if trashed is None:
+        raise KeyError("that class cannot be brought back any more")
+    source = trash_dir(db_path) / trashed.id
+    destination = sessions_dir(db_path) / trashed.id
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(source, destination)
+    try:
+        with connect(db_path) as conn:
+            known = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
+            row = {k: v for k, v in trashed.row.items() if k in known}
+            conn.execute(
+                f"INSERT INTO sessions ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+                tuple(row.values()),
+            )
+            conn.commit()
+    except sqlite3.Error:
+        os.replace(destination, source)
+        raise
+    (destination / TRASH_RECORD).unlink(missing_ok=True)
+    return get_session(trashed.id, db_path=db_path)  # type: ignore[return-value]
+
+
+def purge_trash(days: float = TRASH_DAYS, db_path: Path | None = None,
+                now: datetime | None = None) -> int:
+    """Remove for good what was deleted more than `days` ago. Returns how many."""
+    cutoff = (now or datetime.now()) - timedelta(days=days)
+    old = [t for t in list_trash(db_path) if datetime.fromisoformat(t.deleted_at) < cutoff]
+    for trashed in old:
+        shutil.rmtree(trash_dir(db_path) / trashed.id, ignore_errors=True)
+    return len(old)
+
+
+def delete_session(session_id: str, db_path: Path | None = None) -> None:
+    """Remove a class at once, for one that never really started."""
     with connect(db_path) as conn:
         conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
         conn.commit()
@@ -321,6 +472,14 @@ def write_transcript(session: Session, segments: Iterable[Segment]) -> Path:
 
 
 def write_notes(session: Session, markdown: str, db_path: Path | None = None) -> Path:
+    """Replace the notes, keeping the version before: it may hold corrections
+    the student made by hand, which writing the notes again would lose."""
+    try:
+        old = session.notes_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        old = ""
+    if old.strip() and old != markdown:
+        write_text_atomic(session.previous_notes_path, old)
     write_text_atomic(session.notes_path, markdown)
     mark_notes(session.id, True, db_path=db_path)
     return session.notes_path

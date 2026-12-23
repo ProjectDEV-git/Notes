@@ -13,6 +13,7 @@ would fight over the CPU and the microphone.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -44,6 +45,10 @@ HEARTBEAT_SECONDS = 2.0
 # How many lines of a job's output the window keeps. Enough to show an error
 # in full, small enough that polling every second stays cheap.
 LOG_LINES = 200
+
+# The largest request the window may send. A long class's notes are about
+# 20 KB; this leaves room for anyone who pastes a chapter into theirs.
+MAX_BODY = 1024 * 1024
 
 
 class JobError(ValueError):
@@ -323,6 +328,16 @@ class Jobs:
             job.stop()
 
 
+    def working_on(self, session_id: str) -> bool:
+        """Whether the running job may still write to this class."""
+        job = self.current
+        if job is None or job.status != "running":
+            return False
+        if job.session_id == session_id:
+            return True
+        return job.kind == "catchup" and session_id in {s.id for s in store.pending_sessions()}
+
+
 # --------------------------------------------------------------------------
 # Sessions as the window sees them
 # --------------------------------------------------------------------------
@@ -357,13 +372,57 @@ def session_summary(session: store.Session, pending_ids: set[str]) -> dict:
     }
 
 
+def notes_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class Conflict(ValueError):
+    """The request was fine, but not right now."""
+
+
+def edit_notes(session: store.Session, notes, base) -> None:
+    """Save notes corrected by hand, unless they changed underneath."""
+    if not isinstance(notes, str) or not notes.strip():
+        raise ValueError("the notes cannot be empty")
+    current = (session.notes_path.read_text(encoding="utf-8")
+               if session.notes_path.exists() else "")
+    if base != notes_hash(current):
+        raise Conflict("these notes changed while you were editing them")
+    store.write_notes(session, notes)
+
+
+def change_session(session_id: str, action: str, body: dict, jobs: Jobs) -> dict:
+    """Rename, delete, bring back or correct one class. Returns what to show."""
+    if action == "restore":
+        session = store.restore_session(session_id)
+    else:
+        session = store.get_session(session_id)
+        if session is None:
+            raise KeyError("that class no longer exists")
+        if session.is_recording or jobs.working_on(session_id):
+            raise Conflict("NoteTaker is working on this class. Try again when it finishes.")
+        if action == "delete":
+            store.trash_session(session_id)
+            return {"deleted": session_id, "title": session.title}
+        if action == "rename":
+            session = store.rename_session(session_id, body.get("title"))
+        else:
+            edit_notes(session, body.get("notes"), body.get("base"))
+            session = store.get_session(session_id) or session
+    return session_detail(session, {s.id for s in store.pending_sessions()})
+
+
 def session_detail(session: store.Session, pending_ids: set[str]) -> dict:
     data = session_summary(session, pending_ids)
-    notes = None
+    notes = previous = None
     if session.notes_path.exists():
         notes = session.notes_path.read_text(encoding="utf-8")
+    if session.previous_notes_path.exists():
+        previous = session.previous_notes_path.read_text(encoding="utf-8")
     data.update(
         notes=notes,
+        notesHash=notes_hash(notes or ""),
+        previous=previous,
         hasAudio=session.audio_path.exists(),
         hasTranscript=session.transcript_path.exists()
         and session.transcript_path.stat().st_size > 0,
@@ -666,7 +725,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._error("forbidden", 403)
         try:
             length = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(min(length, 65536)) or b"{}")
+            if length > MAX_BODY:
+                # Read it anyway, or the browser reports a broken connection
+                # instead of showing the reason.
+                left = min(length, 8 * MAX_BODY)
+                while left > 0 and (block := self.rfile.read(min(left, 65536))):
+                    left -= len(block)
+                return self._error("that is too long to save", 413)
+            body = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(body, dict):
                 raise ValueError
         except ValueError:
@@ -687,6 +753,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error(str(exc))
             except OSError as exc:
                 return self._error(f"could not save settings: {exc}", 500)
+        parts = [unquote(p) for p in self.path.strip("/").split("/")]
+        if (len(parts) == 4 and parts[:2] == ["api", "sessions"]
+                and parts[3] in ("rename", "delete", "restore", "notes")):
+            try:
+                return self._json(change_session(parts[2], parts[3], body, self.jobs))
+            except KeyError as exc:
+                return self._error(str(exc.args[0]), 404)
+            except (Conflict, store.BusyError) as exc:
+                return self._error(str(exc), 409)
+            except ValueError as exc:
+                return self._error(str(exc))
+            except OSError as exc:
+                return self._error(f"could not change this class: {exc}", 500)
         if self.path == "/api/job/stop":
             job = self.jobs.current
             if job:
@@ -732,6 +811,7 @@ def _close_on(signum, frame) -> None:
 def serve(port: int = DEFAULT_PORT, open_browser: bool = True, echo=print) -> int:
     echo = _quietly(echo)
     config.ensure_dirs()
+    store.purge_trash()
     if port and _already_running(port):
         url = f"http://127.0.0.1:{port}/"
         echo(f"NoteTaker is already open at {url}")
