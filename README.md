@@ -47,8 +47,9 @@ You do not need to know Python or any command-line options:
 4. Click **New notes**, pick the subject and how long the class is, and press
    **Start recording**.
 
-The first recording downloads the speech model (about 500 MB), so allow a few
-minutes before the first class. A small terminal window opens alongside the
+The first recording downloads the speech model (about 500 MB). The sound is
+recorded from the first second either way; the transcript catches up once the
+model is ready. A small terminal window opens alongside the
 browser: leave it open while NoteTaker is in use.
 
 Prefer typing? Everything works from the terminal too, exactly as before:
@@ -67,15 +68,32 @@ stops by itself.
 
 **While it records** you see how long it has been going, how long is left,
 and the last few things it heard, so you know the microphone is working
-without looking at a single setting. **Stop recording** finishes the same
+without looking at a single setting. If the microphone is silent, or something
+goes wrong with the transcript, it says so there and then. **Stop recording** finishes the same
 careful way as Ctrl-C: the end of the class is transcribed and the notes are
 still written.
 
 ![Recording: a large timer, time left, and the last lines heard](docs/images/recording.png)
 
 **Reading notes.** Switch between the notes and the full transcript, copy the
-notes, download them as a file, or have them written again. Notes from a video
-show when each point was said; click the time to replay that moment.
+notes, or **Download** them as a PDF to print or send, or as a text file. Notes from a video show when each point was
+said; click the time to replay that moment.
+
+**Listening back.** The **Transcript** has the recording above it. Click any
+line to hear that moment; the line being played is marked as it goes. Opening
+a search result starts you at the right place.
+
+![Listening back: the recording above the transcript, with the line being played marked](docs/images/listen.png)
+
+**Correcting notes.** Something misheard? Press **Edit**, fix it, and
+**Save**. You can check the transcript half-way and come back to what you
+typed. The version before is always kept, so writing the notes again never
+costs you your corrections: **Bring back the version before** is in the editor.
+
+**Tidying up.** The **⋯** menu on a class can **Rename** it, write its notes
+again, or **Delete this class**. Deleting asks nothing, because **Undo** is
+right there, and a deleted class can still be brought back for 30 days with
+`notes undelete`.
 
 ![Notes from a video, each point linked to the moment it was said](docs/images/video-notes.png)
 
@@ -95,10 +113,21 @@ for [Anki](https://apps.ankiweb.net/).
 
 ![Practising: a flashcard with its answer showing](docs/images/practise.png)
 
+**A little every day.** **Practise** in the list on the left gathers the cards
+from every class, sorted by subject. A card you get right comes back after 1
+day, then 3, 7, 14 and 30; one you miss comes back tomorrow. Press **Start**
+for today's cards from every subject mixed, 20 at most at a time, or practise
+one subject before its test. **All cards** goes through everything in it, due
+or not.
+
+![The Practise page: cards due today, and each subject with its own](docs/images/practise-all.png)
+
 **Settings** (bottom left) holds the choices you would otherwise make every
 time: the usual class length, who the notes are written for, and the language
 to write them in, plus the theme. Under *Advanced*: the notes writer model,
-the graphics card, and the startup update check. The terminal uses the same
+the graphics card, and the startup update check. **Free up space** deletes the
+recordings of finished classes older than 30 days, after showing how much that
+is; their notes and transcripts stay. The terminal uses the same
 settings, so `notes class` records for the length you chose there. A variable
 you set yourself, such as `NOTES_CLASS_MINUTES`, still wins, and the page says
 so. They are kept in `~/.config/notetaker/settings.json`.
@@ -170,7 +199,10 @@ notes last       # show the notes from your last class
 notes all        # list every class
 notes search X   # find where X was said, in every class (with video links)
 notes quiz       # practise with questions from your last class's notes
+notes quiz --due # practise what is due today, from every class
 notes cleanup    # free space: delete old recordings, keep the notes
+notes rename physics Physics week 4   # give a class another name
+notes delete X   # delete a class; notes undelete brings it back for 30 days
 notes check      # confirm your microphone and notes writer work
 notes ui         # open the NoteTaker window in your browser
 notes update     # update NoteTaker and Python dependencies safely
@@ -205,8 +237,11 @@ notes catchup    # after school: transcribes and writes up everything
 `notes catchup` is also the recovery path. If Ollama was not running, or
 transcription could not keep up and stopped part-way, the class is picked up
 here rather than lost: a transcript that was cut short is redone from the full
-recording, so you get the whole class and not just the start. The menu tells
-you when classes are waiting.
+recording, so you get the whole class and not just the start. The same goes for
+a class where the speech model failed part-way: it stays on the waiting list,
+and its recording is never cleaned up, until all of it is written up. A class
+that is still being recorded is left alone. The menu tells you when classes are
+waiting.
 
 In the window, turn on **Write the notes later** before you start recording,
 then press **Write up** at the top of the class list when you get home.
@@ -300,6 +335,9 @@ notetaker show <id> [--transcript]
 notetaker search <words> [-n 5]        # where was this said? every class, with times
 notetaker summarize <id> [--rerun] [--hq] [--level school|university]
 notetaker export <id> [--md|--txt|--html|--pdf] [-o FILE]
+notetaker rename <id> <new title>
+notetaker delete <id> [--yes]          # kept for 30 days
+notetaker undelete [id]                # bring it back, or list what can be
 notetaker lang list|add|edit|remove    # languages your notes are written in
 ```
 
@@ -330,18 +368,27 @@ changing. See **[docs/LANGUAGES.md](docs/LANGUAGES.md)**.
 
 ### Practise for a test
 
-In the window, open a class and choose **Practise**. From the terminal:
+In the window, open a class and choose **Practise**, or use the **Practise**
+page for everything that is due. From the terminal:
 
 ```bash
 notes quiz                 # questions from your last class, one at a time
 notes quiz physics --list  # every question and answer, to read through
 notes quiz physics --anki  # flashcards for Anki (File > Import)
+notes quiz --due           # today's cards, from every class
+notes quiz --subject Physics        # every card from every Physics class
+notes quiz --subject Physics --due  # only the Physics cards due today
 ```
 
 Every answer is a line from your own notes, word for word: the model only
 writes the questions, so practising can never teach you something the class
 did not say. "Words to know" become flashcards without any model at all.
 Questions are saved, so the second time is instant; `--new` writes fresh ones.
+
+Answers in the terminal and in the window count towards the same schedule.
+Going round the same cards again on the same day does not push them further
+away. If you correct a note, its old question goes, and the rest keep their
+progress.
 
 ### Notes in another language
 
@@ -535,7 +582,12 @@ Recordings live in `~/.local/share/notetaker/sessions/<id>/`
 | `audio.wav` | the recording, kept so you can re-run `--hq` |
 | `transcript.jsonl` | timestamped transcript, written as the class happens |
 | `notes.md` | the key ideas |
+| `notes.previous.md` | the notes before they were last changed |
+| `quiz.json` | the practice questions written for the class |
+| `practice.json` | which cards you know, and when each comes back |
 | `video.json` | for a video: its link, chapters and any `--from` offset |
+
+Deleted classes wait in `deleted/`, next to `sessions/`, for 30 days.
 
 ---
 

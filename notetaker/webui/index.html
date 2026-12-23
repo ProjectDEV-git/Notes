@@ -57,7 +57,9 @@
     --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.3);
   }
 }
+:root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #131312; --panel: #1a1a19; --ink: #ecebe6; --ink-2: #a9a79f; --ink-3: #75736c;
   --line: #2a2a27; --line-2: #383834; --hover: #22221f; --select: #2a2a27;
   --primary: #ecebe6; --on-primary: #151514; --rec: #ff6166; --rec-soft: #3a1d1e;
@@ -75,7 +77,7 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 a { color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
@@ -258,6 +260,28 @@ details.more > .more-body { margin-top: 14px; display: grid; gap: 14px; }
 .toolbar { display: flex; align-items: center; gap: 4px; margin-top: 22px; flex-wrap: wrap; }
 .toolbar .grow { flex: 1; }
 
+.menu { position: relative; }
+.menu > summary { list-style: none; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu[open] > summary { background: var(--hover); color: var(--ink); }
+.menu-list {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; min-width: 220px; padding: 5px;
+  background: var(--panel); border: 1px solid var(--line-2); border-radius: 11px; box-shadow: var(--shadow);
+}
+.menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px;
+  background: none; cursor: pointer; text-align: left; text-decoration: none; font-size: 14px;
+}
+.menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--hover); }
+.menu-item:disabled { opacity: 0.45; cursor: default; }
+.menu-item.bad { color: var(--rec); }
+.rename { display: flex; gap: 8px; flex-wrap: wrap; }
+.rename .input { flex: 1; min-width: 200px; font-size: 20px; font-weight: 600; padding: 8px 12px; }
+
+.editor { padding-top: 22px; display: grid; gap: 14px; }
+.editor textarea { min-height: 52vh; resize: vertical; font: 15px/1.7 var(--sans); padding: 16px 18px; tab-size: 2; }
+.editor .actions { gap: 8px; }
+
 .prose { font-size: 16.5px; line-height: 1.75; padding-top: 10px; overflow-wrap: break-word; }
 .prose h1 { font-size: 22px; margin: 1.6em 0 .4em; letter-spacing: -0.01em; }
 .prose h2 { font-size: 13px; font-weight: 600; color: var(--ink-3); letter-spacing: 0.04em; text-transform: uppercase; margin: 2.4em 0 .7em; }
@@ -286,6 +310,12 @@ details.more > .more-body { margin-top: 14px; display: grid; gap: 14px; }
 .tr-t { font: 12.5px/1.75 var(--mono); color: var(--ink-3); text-decoration: none; }
 a.tr-t:hover { color: var(--ink); }
 .tr-row p { margin: 0; line-height: 1.7; }
+.player { position: sticky; top: 0; z-index: 2; margin-top: 14px; padding: 10px 0; background: var(--panel); }
+.player audio { display: block; width: 100%; height: 40px; }
+.can-play .tr-row { cursor: pointer; }
+.can-play .tr-row:hover .tr-t { color: var(--ink); }
+button.tr-t { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; align-self: start; }
+.tr-row.now { background: var(--hover); box-shadow: -10px 0 0 var(--hover), 10px 0 0 var(--hover); }
 
 .empty {
   margin-top: 32px; padding: 28px; border: 1px dashed var(--line-2); border-radius: 14px;
@@ -335,6 +365,23 @@ mark { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(
 .deck .actions .kbd { margin-left: 4px; }
 .btn.good { background: color-mix(in srgb, var(--ok) 12%, var(--panel)); border-color: color-mix(in srgb, var(--ok) 45%, var(--line-2)); }
 .btn.good:hover { border-color: var(--ok); }
+.card-class { display: inline-block; margin-top: 22px; font-size: 13px; color: var(--ink-3); text-decoration: none; }
+.card-class:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.due-card { margin-top: 30px; padding: 22px 24px; border: 1px solid var(--line); border-radius: 16px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.due-card .grow { flex: 1; min-width: 200px; }
+.due-card b { display: block; font-size: 18px; letter-spacing: -0.01em; }
+.due-card span { color: var(--ink-3); font-size: 14px; }
+.subjects { margin-top: 12px; }
+.subject { display: flex; align-items: center; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.subject:last-child { border-bottom: 0; }
+.subject .grow { flex: 1; min-width: 0; }
+.subject b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.subject .grow span { font-size: 13px; color: var(--ink-3); }
+.side-link { display: flex; align-items: center; gap: 8px; margin: 0 16px 6px; padding: 8px 12px; border-radius: 8px; text-decoration: none; font-weight: 500; color: var(--ink-2); }
+.side-link:hover { background: var(--hover); color: var(--ink); }
+.side-link[aria-current="page"] { background: var(--select); color: var(--ink); }
+.side-link .grow { flex: 1; }
+.side-link .count { font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .score { font-size: 44px; font-weight: 650; letter-spacing: -0.03em; margin: 18px 0 4px; font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------ settings */
@@ -363,6 +410,9 @@ mark { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(
   transition: opacity .2s, transform .2s; max-width: calc(100vw - 32px);
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.act { display: flex; gap: 16px; align-items: center; }
+.toast.show.act { pointer-events: auto; }
+.toast button { border: 0; background: none; padding: 0; cursor: pointer; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 
 /* ------------------------------------------------------------ mobile */
 .back { display: none; }
@@ -376,6 +426,11 @@ mark { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(
   .job > .back { display: flex; width: max-content; }
   .job { padding-top: 6vh; }
   .row { grid-template-columns: 1fr; }
+  /* Tabs on one line, the buttons on the next, and menus as wide as both. */
+  .toolbar { position: relative; }
+  .toolbar .grow { flex-basis: 100%; height: 0; }
+  .menu { position: static; }
+  .menu-list { left: 0; }
   .toolbar .btn.ghost span, .practise-bar .btn.ghost span { display: none; }
   .set-row { grid-template-columns: 1fr; }
   .deck { padding: 20px 18px; }
@@ -405,6 +460,7 @@ mark { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(
       </label>
     </div>
     <div id="notices"></div>
+    <div id="practise-link"></div>
     <nav class="list" id="list"></nav>
     <div class="side-foot" id="foot"></div>
   </aside>
@@ -427,6 +483,9 @@ mark { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
   <symbol id="i-cards" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="13" height="13" rx="2"/><path d="M7.5 6.5v-1a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.5 19.5h3.6L19 8.6a1.9 1.9 0 0 0 0-2.7l-.9-.9a1.9 1.9 0 0 0-2.7 0L4.5 15.9zM13.5 7l3.5 3.5"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M6 12v.01M12 12v.01M18 12v.01" stroke-width="2.75"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.5 11v5M13.5 11v5"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 8.5v4.5M12 16.5v.01"/><path d="M10.3 4.2 3 17a2 2 0 0 0 1.7 3h14.6a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/></symbol>
 </svg>
 
@@ -475,12 +534,20 @@ async function api(path, body) {
 }
 
 let toastTimer;
-function toast(msg) {
+// `action` is {label, run}: a button in the toast, which then stays longer.
+function toast(msg, action) {
   const t = $("#toast");
   t.textContent = msg;
+  t.classList.toggle("act", !!action);
+  if (action) {
+    const b = document.createElement("button");
+    b.textContent = action.label;
+    b.onclick = () => { t.classList.remove("show"); action.run(); };
+    t.append(b);
+  }
   t.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+  toastTimer = setTimeout(() => t.classList.remove("show"), action ? 10000 : 2600);
 }
 
 function clock(sec) {
@@ -495,6 +562,10 @@ function length(sec) {
   if (m < 1) return "under a minute";
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+}
+function fileSize(bytes) {
+  const mb = bytes / 1048576;
+  return mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : mb >= 10 ? `${Math.round(mb)} MB` : `${Math.max(mb, 0.1).toFixed(1)} MB`;
 }
 function parseDate(iso) { const d = new Date(iso); return isNaN(d) ? null : d; }
 function dayKey(d) { return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; }
@@ -591,7 +662,8 @@ function markdown(src) {
 }
 
 /* ================================================================ routing */
-// #/s/<id>[/transcript[/<seconds>] | /practise], #/search/<words>, #/settings
+// #/s/<id>[/transcript[/<seconds>] | /practise], #/search/<words>, #/settings,
+// #/practise[/due | /subject/<name>[/all]]
 function route() {
   const h = location.hash.replace(/^#\/?/, "");
   if (h.startsWith("s/")) {
@@ -599,6 +671,12 @@ function route() {
     return { name: "session", id: decodeURIComponent(id), tab: tab || "notes", at: at === undefined ? null : Number(at) };
   }
   if (h.startsWith("search/")) return { name: "search", q: decodeURIComponent(h.slice(7)) };
+  if (h === "practise") return { name: "practise", deck: null };
+  if (h.startsWith("practise/")) {
+    // due | subject/<key> | subject/<key>/all
+    const [kind, key, all] = h.slice(9).split("/");
+    return { name: "practise", deck: h.slice(9), subject: kind === "subject" ? decodeURIComponent(key || "") : null, all: all === "all" };
+  }
   if (h === "new") return { name: "new" };
   if (h === "job") return { name: "job" };
   if (h === "settings") return { name: "settings" };
@@ -619,7 +697,7 @@ function renderSide() {
     const rec = job.kind === "record" && !job.stopping;
     const label = job.kind === "record"
       ? (job.stopping ? "Finishing up" : (job.later ? "Recording sound" : "Recording"))
-      : job.kind === "video" ? "Making notes from video" : job.kind === "check" ? "Checking"
+      : job.kind === "video" ? "Making notes from video" : job.kind === "check" ? "Checking" : job.kind === "cleanup" ? "Freeing up space"
       : job.kind === "quiz" ? "Writing questions" : "Writing notes";
     notices += `<a class="notice running${rec ? "" : " busy"}" href="#/job">
       ${rec ? '<span class="status-dot"></span>' : '<span class="spinner" style="width:14px;height:14px"></span>'}
@@ -633,6 +711,10 @@ function renderSide() {
     </button>`;
   }
   $("#notices").innerHTML = notices;
+
+  const p = S.practise;
+  $("#practise-link").innerHTML = p && p.subjects.length
+    ? `<a class="side-link" href="#/practise"${r.name === "practise" ? ' aria-current="page"' : ""}>${icon("cards")}<span class="grow">Practise</span>${p.due ? `<span class="count">${p.due} due</span>` : ""}</a>` : "";
 
   // The list, grouped by day.
   const typed = $("#search").value.trim();
@@ -678,8 +760,13 @@ function render() {
   app.dataset.pane = r.name === "home" ? "side" : "main";
   renderSide();
   const main = $("#main");
+  // Something finishing in the background must not wipe out half-typed text.
+  if (r.name === "session" && main.dataset.session === r.id &&
+      ($("#rename-form") || (r.tab === "transcript" && $("#audio") && !$("#audio").paused) || (editing && r.tab === "notes" && $("#editor")))) return;
+  if (r.name === "practise" && $("#deck-body") && quizHere()) return;
   if (r.name === "session") return renderSession(main, r.id, r.tab, r.at);
   if (r.name === "search") return renderSearch(main, r.q);
+  if (r.name === "practise") return r.deck ? renderDeck(main, r) : renderSubjects(main);
   if (r.name === "settings") return renderSettings(main);
   if (r.name === "job") return renderJob(main);
   if (r.name === "new") return renderNew(main);
@@ -841,6 +928,7 @@ function renderJob(main) {
       <div class="timer" data-tick="timer">${clock(e)}</div>
       <div class="job-sub" data-tick="sub">${recordSub(job, e)}</div>
       ${job.limit ? `<div class="bar"><i data-tick="bar" style="width:${pct}%"></i></div>` : ""}
+      ${(job.alerts || []).map((a) => `<div class="warn-line" role="alert">${icon("alert")}<span>${esc(a)}</span></div>`).join("")}
       ${!job.later ? `<div class="heard"><h2>Heard so far</h2>${heard || '<p class="muted">Listening…</p>'}</div>` : ""}
       <div class="actions"><button class="btn danger lg" data-action="stop">Stop recording</button></div>
     </section>`;
@@ -851,6 +939,7 @@ function renderJob(main) {
     : job.kind === "video" ? "Making notes from the video"
     : job.kind === "catchup" ? "Writing up your classes"
     : job.kind === "check" ? "Checking this computer"
+    : job.kind === "cleanup" ? "Freeing up space"
     : job.kind === "quiz" ? "Writing practice questions" : "Writing notes";
   const sub = job.kind === "record"
     ? (job.later ? "Saving the recording." : "Transcribing the last part, then writing your notes. You can close the lid when it's done.")
@@ -911,6 +1000,11 @@ function tick() {
 }
 
 /* ---------------------------------------------------------------- session */
+// Notes being corrected by hand: {id, base, original, draft, error}. The draft
+// survives a look at the transcript, which is where most corrections come from.
+let editing = null;
+const unsaved = () => !!editing && editing.draft !== editing.original;
+
 async function renderSession(main, id, tab, at) {
   let s = detailCache.get(id);
   if (!s) {
@@ -925,6 +1019,16 @@ async function renderSession(main, id, tab, at) {
   const meta = [d ? `${dayLabel(d)}, ${time(d)}` : "", length(s.duration)].filter(Boolean).join(" · ");
   const q = encodeURIComponent(id);
 
+  const writing = !!editing && editing.id === id;
+  const inUse = s.recording || (busy() && (S.job.session === id || S.job.kind === "catchup"));
+  const off = inUse ? ' disabled title="NoteTaker is working on this class"' : "";
+  const more = writing ? "" : `<details class="menu"><summary class="btn ghost" title="More" aria-label="More">${icon("more")}</summary>
+      <div class="menu-list">
+        <button class="menu-item" data-action="rename"${off}>${icon("edit")}Rename</button>
+        ${s.notes && s.hasTranscript ? `<button class="menu-item" data-action="rewrite"${busy() ? " disabled" : ""}>${icon("redo")}Write the notes again</button>` : ""}
+        <button class="menu-item bad" data-action="delete"${off}>${icon("trash")}Delete this class</button>
+      </div></details>`;
+
   const tools = `<div class="toolbar">
       <div class="seg small" role="tablist">
         <button role="tab" data-tab="notes" aria-selected="${tab === "notes"}">Notes</button>
@@ -932,9 +1036,15 @@ async function renderSession(main, id, tab, at) {
         <button role="tab" data-tab="practise" aria-selected="${tab === "practise"}"${s.notes ? "" : " disabled"}>Practise</button>
       </div>
       <span class="grow"></span>
-      ${s.notes && tab === "notes" ? `<button class="btn ghost" data-action="copy" title="Copy notes" aria-label="Copy notes">${icon("copy")}<span>Copy</span></button>
-      <a class="btn ghost" href="/api/sessions/${q}/download?kind=md" download title="Download as a Markdown file" aria-label="Download notes">${icon("download")}<span>Download</span></a>` : ""}
-      ${s.notes && s.hasTranscript && tab === "notes" ? `<button class="btn ghost" data-action="rewrite" title="Write the notes again" aria-label="Write the notes again"${busy() ? " disabled" : ""}>${icon("redo")}<span>Rewrite</span></button>` : ""}
+      ${s.notes && tab === "notes" && !writing ? `<button class="btn ghost" data-action="edit"${off || ' title="Correct these notes"'} aria-label="Edit notes">${icon("edit")}<span>Edit</span></button>
+      <button class="btn ghost" data-action="copy" title="Copy notes" aria-label="Copy notes">${icon("copy")}<span>Copy</span></button>
+      <details class="menu"><summary class="btn ghost" title="Download" aria-label="Download notes">${icon("download")}<span>Download</span></summary>
+      <div class="menu-list">
+        <button class="menu-item" data-action="pdf">PDF to print or send</button>
+        <a class="menu-item" href="/api/sessions/${q}/download?kind=md" download>Text file (Markdown)</a>
+        ${s.hasTranscript ? `<a class="menu-item" href="/api/sessions/${q}/download?kind=txt" download>Transcript</a>` : ""}
+      </div></details>` : ""}
+      ${more}
     </div>`;
 
   main.innerHTML = `<article class="view">${backBtn()}
@@ -953,7 +1063,10 @@ async function renderSession(main, id, tab, at) {
     body.innerHTML = `<div class="transcript"><span class="spinner"></span></div>`;
     try {
       const rows = await api(`/api/sessions/${q}/transcript`);
-      body.innerHTML = `<div class="transcript">${rows.map((r) => `<div class="tr-row" data-start="${r.start}"><span class="tr-t">${clock(r.start)}</span><p>${esc(r.text)}</p></div>`).join("") || '<p class="muted">The transcript is empty.</p>'}</div>`;
+      const player = s.hasAudio && rows.length ? `<div class="player"><audio id="audio" controls preload="metadata" src="/api/sessions/${q}/audio"></audio></div>` : "";
+      const stamp = (r) => player ? `<button class="tr-t" title="Play from here" aria-label="Play from ${clock(r.start)}">${clock(r.start)}</button>` : `<span class="tr-t">${clock(r.start)}</span>`;
+      body.innerHTML = `${player}<div class="transcript${player ? " can-play" : ""}">${rows.map((r) => `<div class="tr-row" data-start="${r.start}">${stamp(r)}<p>${esc(r.text)}</p></div>`).join("") || '<p class="muted">The transcript is empty.</p>'}</div>`;
+      if (player) followAudio(body, at);
       if (at != null) {
         // Coming from a search result: show that moment, marked.
         const all = [...body.querySelectorAll(".tr-row")];
@@ -964,8 +1077,124 @@ async function renderSession(main, id, tab, at) {
     return;
   }
   if (tab === "practise") return renderPractise(body, s);
+  if (writing) return drawEditor(body, s);
   if (s.notes) { body.innerHTML = `<div class="prose">${markdown(s.notes)}</div>`; return; }
   body.innerHTML = emptyNotes(s);
+}
+
+// Marks the line being played, and keeps it in view while it is being followed.
+function followAudio(body, at) {
+  const audio = $("#audio"), rows = [...body.querySelectorAll(".tr-row")];
+  const starts = rows.map((el) => Number(el.dataset.start));
+  let now = null;
+  if (at != null) audio.addEventListener("loadedmetadata", () => { if (audio.paused) audio.currentTime = at; }, { once: true });
+  audio.addEventListener("timeupdate", () => {
+    if (audio.paused && !now) return;
+    let i = starts.length - 1;
+    while (i > 0 && starts[i] > audio.currentTime + 0.05) i--;
+    const row = rows[i];
+    if (row === now) return;
+    const box = now && now.getBoundingClientRect();
+    const watching = !box || (box.bottom > 0 && box.top < innerHeight);
+    if (now) now.classList.remove("now");
+    row.classList.add("now");
+    now = row;
+    if (watching && !audio.paused) row.scrollIntoView({ block: "nearest" });
+  });
+  audio.addEventListener("error", () => toast("This recording could not be played."));
+}
+
+function playFrom(row) {
+  const audio = $("#audio");
+  if (!audio) return;
+  audio.currentTime = Number(row.dataset.start);
+  audio.play().catch(() => {});  // its error event says what went wrong
+}
+
+async function downloadPdf(id) {
+  toast("Making the PDF…");
+  const url = `/api/sessions/${encodeURIComponent(id)}/download?kind=`;
+  let res;
+  try { res = await fetch(`${url}pdf`); } catch { return toast("NoteTaker is not running."); }
+  if (!res.ok) {
+    if (res.status !== 503) return toast("Could not make the PDF.");
+    return toast("No browser here could make the PDF. Open the page and choose Print, then Save as PDF.",
+      { label: "Open", run: () => window.open(`${url}html`, "_blank", "noopener") });
+  }
+  const name = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get("Content-Disposition") || "");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = name ? decodeURIComponent(name[1]) : "notes.pdf";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast("PDF saved to your downloads");
+}
+
+function drawEditor(body, s) {
+  body.innerHTML = `<form class="editor" id="editor">
+    <p class="hint">Lines starting with <code>-</code> are points, and <code>##</code> starts a heading. You can look at the Transcript and come back.</p>
+    <textarea class="input" id="edit-text" aria-label="Notes" spellcheck="true"></textarea>
+    ${editing.error ? `<div class="warn-line" role="alert">${icon("alert")}<span>${esc(editing.error)}</span></div>` : ""}
+    <div class="actions">
+      <button class="btn primary" type="submit">Save</button>
+      <button class="btn" type="button" data-action="edit-cancel">Cancel</button>
+      ${s.previous ? `<button class="btn ghost" type="button" data-action="edit-previous">Bring back the version before</button>` : ""}
+    </div></form>`;
+  $("#edit-text").value = editing.draft;
+}
+
+async function changeClass(id, action, body) {
+  const data = await api(`/api/sessions/${encodeURIComponent(id)}/${action}`, body || {});
+  detailCache.delete(id);
+  if (data.id) detailCache.set(id, data);
+  schedulePoll(0);  // the list shows it too
+  refreshPractise();
+  return data;
+}
+
+async function saveEdit() {
+  const { id, base, draft } = editing;
+  try {
+    await changeClass(id, "notes", { notes: draft, base });
+    editing = null; quiz = null;
+    toast("Saved");
+  } catch (e) {
+    if (!editing) return;
+    editing.error = /changed while/.test(e.message)
+      ? "These notes were written again while you were editing. Copy your text, press Cancel to see the new notes, then paste in what you need."
+      : e.message;
+  }
+  if (route().id === id) renderSession($("#main"), id, route().tab);
+}
+
+function startRename(s) {
+  const head = $(".doc-head .h1");
+  head.outerHTML = `<form class="rename" id="rename-form"><input class="input" id="rename-text" maxlength="200" aria-label="Class name" autocomplete="off">
+    <button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-action="rename-cancel">Cancel</button></form>`;
+  const box = $("#rename-text"); box.value = s.title; box.focus(); box.select();
+}
+
+async function saveRename() {
+  const id = route().id;
+  try {
+    await changeClass(id, "rename", { title: $("#rename-text").value });
+    renderSession($("#main"), id, route().tab);
+  } catch (e) { toast(e.message); }
+}
+
+async function deleteClass(s) {
+  // Windows will not move a recording that is still open in the player.
+  const audio = $("#audio");
+  if (audio) { audio.pause(); audio.removeAttribute("src"); audio.load(); }
+  try {
+    await changeClass(s.id, "delete");
+    S.sessions = S.sessions.filter((x) => x.id !== s.id);
+    go("#/");
+    toast(`Deleted ${s.title}`, { label: "Undo", run: async () => {
+      try { await changeClass(s.id, "restore"); go(sessionHash(s.id)); }
+      catch (e) { toast(e.message); }
+    } });
+  } catch (e) { toast(e.message); }
 }
 
 function emptyNotes(s) {
@@ -973,6 +1202,7 @@ function emptyNotes(s) {
   if (running && (S.job.session === s.id || S.job.kind === "catchup")) {
     return `<div class="empty"><span class="spinner"></span><h2>Writing these notes now</h2><p>They will appear here when they are ready.</p></div>`;
   }
+  if (s.recording) return `<div class="empty"><h2>Still being recorded</h2><p>The notes are written when the class ends.</p></div>`;
   let why;
   if (!s.complete) why = "This recording was interrupted, but what was saved can still be written up.";
   else if (s.partial) why = "Transcription could not keep up during class. NoteTaker will redo it from the full recording.";
@@ -1048,8 +1278,77 @@ function shuffled(list) {
   return a;
 }
 
+// What is due comes first, so stopping half-way still did the useful part.
 function startQuiz(id, cards) {
-  quiz = { id, all: cards, order: shuffled(cards), i: 0, shown: false, right: [], wrong: [] };
+  quiz = { id, all: cards, order: [...shuffled(cards.filter((c) => c.due)), ...shuffled(cards.filter((c) => !c.due))],
+           i: 0, shown: false, right: [], wrong: [] };
+}
+
+// The next deck waits for this, or it would bring the last card straight back.
+let lastAnswer = null;
+
+// Which quiz the page is showing: a class's own, or a deck from several.
+function quizHere() {
+  const r = route();
+  const id = r.name === "session" && r.tab === "practise" ? r.id : r.name === "practise" && r.deck ? `deck:${r.deck}` : null;
+  return quiz && quiz.id === id ? quiz : null;
+}
+
+async function refreshPractise() {
+  try { S.practise = await api("/api/practise"); renderSide(); } catch { /* the poll says when it is not running */ }
+}
+
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+async function renderSubjects(main) {
+  const head = `${backBtn()}<h1 class="h1">Practise</h1>
+    <p class="lede">What you get right comes back later and later. What you miss comes back tomorrow.</p>`;
+  if (!S.practise) main.innerHTML = `<section class="view">${head}<div style="margin-top:28px"><span class="spinner"></span></div></section>`;
+  await refreshPractise();
+  const r = route();
+  if (r.name !== "practise" || r.deck || !S.practise) return;
+  const { subjects, due, deckSize } = S.practise;
+  if (!subjects.length) {
+    main.innerHTML = `<section class="view">${head}<div class="empty"><h2>No cards yet</h2><p>Open a class that has notes, choose Practise, and NoteTaker writes the questions.</p></div></section>`;
+    return;
+  }
+  const today = due
+    ? `<div class="due-card"><div class="grow"><b>${plural(due, "card")} due today</b><span>${due > deckSize ? `${deckSize} at a time, the oldest first.` : "From every subject, mixed."}</span></div>
+        <a class="btn primary" href="#/practise/due">Start</a></div>`
+    : `<div class="due-card"><div class="grow"><b>Nothing is due today</b><span>Come back tomorrow, or go over a whole subject below.</span></div></div>`;
+  const rows = subjects.map((x) => {
+    const hash = `#/practise/subject/${encodeURIComponent(x.key)}`;
+    const next = !x.due && x.next ? parseDate(`${x.next}T12:00`) : null;
+    const when = x.due ? `${x.due} due` : next ? `next on ${next.toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : "";
+    return `<div class="subject"><div class="grow"><b>${esc(x.title)}</b><span>${[plural(x.classes, "class", "classes"), plural(x.cards, "card"), when].filter(Boolean).join(" · ")}</span></div>
+      ${x.due ? `<a class="btn" href="${hash}" aria-label="Practise what is due in ${esc(x.title)}">Practise</a>` : ""}
+      <a class="btn ghost" href="${hash}/all" aria-label="Practise every card in ${esc(x.title)}">All cards</a></div>`;
+  }).join("");
+  main.innerHTML = `<section class="view">${head}${today}<h2 class="set-title">Subjects</h2><div class="subjects">${rows}</div></section>`;
+}
+
+async function renderDeck(main, r, fresh) {
+  const id = `deck:${r.deck}`;
+  const subject = r.subject === null ? null : (S.practise?.subjects || []).find((x) => x.key === r.subject);
+  const title = r.subject === null ? "Due today" : (subject ? subject.title : r.subject);
+  main.innerHTML = `<section class="view">${backBtn()}<div class="eyebrow"><a href="#/practise">Practise</a></div><h1 class="h1">${esc(title)}</h1><div id="deck-body"><span class="spinner" style="margin-top:28px"></span></div></section>`;
+  if (fresh || !quiz || quiz.id !== id || quiz.i >= quiz.order.length) {
+    const query = [r.subject === null ? "" : `subject=${encodeURIComponent(r.subject)}`, r.all ? "all=1" : ""].filter(Boolean).join("&");
+    let data;
+    await lastAnswer;
+    try { data = await api(`/api/practise/deck?${query}`); }
+    catch (e) { $("#deck-body").innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+    const now = route();
+    if (now.name !== "practise" || now.deck !== r.deck) return;
+    startQuiz(id, data.cards);
+    quiz.waiting = data.waiting;
+  }
+  const body = $("#deck-body");
+  if (!quiz.all.length) {
+    body.innerHTML = `<div class="empty"><h2>Nothing is due here today</h2><p>Cards come back when it is time to see them again.</p><a class="btn" href="#/practise">All subjects</a></div>`;
+    return;
+  }
+  drawQuiz();
 }
 
 async function renderPractise(body, s) {
@@ -1064,7 +1363,8 @@ async function renderPractise(body, s) {
   catch (e) { body.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
   const r = route();
   if (r.name !== "session" || r.id !== s.id || r.tab !== "practise") return;
-  if (!quiz || quiz.id !== s.id || quiz.all.length !== data.cards.length) startQuiz(s.id, data.cards);
+  const ids = (cards) => cards.map((c) => c.id).join();
+  if (!quiz || quiz.id !== s.id || ids(quiz.all) !== ids(data.cards)) startQuiz(s.id, data.cards);
   quiz.written = data.written;
   drawPractise(body, s);
 }
@@ -1084,19 +1384,28 @@ function drawPractise(body, s) {
       ${offline}<button class="btn primary" data-action="quiz-make"${blocked}>Write practice questions</button></div></div>`;
     return;
   }
-  const upsell = !quiz.written ? `<div class="callout"><p>These flashcards come from the words to know. Add a question for every key idea too.</p>${offline}
-      <button class="btn" data-action="quiz-make"${blocked}>Write practice questions</button></div>` : "";
+  quiz.above = bar + (!quiz.written ? `<div class="callout"><p>These flashcards come from the words to know. Add a question for every key idea too.</p>${offline}
+      <button class="btn" data-action="quiz-make"${blocked}>Write practice questions</button></div>` : "");
+  drawQuiz();
+}
 
+// The card itself, for a class or a deck.
+function drawQuiz() {
+  const body = $("#doc-body") || $("#deck-body");
+  const mixed = quiz.id.startsWith("deck:");
+  const above = quiz.above || "";
   if (quiz.i >= quiz.order.length) {
     const got = quiz.right.length, of = quiz.order.length, missed = quiz.wrong.length;
-    body.innerHTML = `<div class="practise">${bar}${upsell}<div class="deck" style="text-align:center">
+    const later = missed ? "What you missed comes back tomorrow." : "They come back when it is time to see them again.";
+    body.innerHTML = `<div class="practise">${above}<div class="deck" style="text-align:center">
       <div class="deck-top" style="justify-content:center">Finished</div>
       <div class="score">${got} / ${of}</div>
-      <p class="card-hint">${got === of ? "Every one. Well done." : got >= of * 0.7 ? "Nearly there." : "Read the notes once more, then try again."}</p>
+      <p class="card-hint">${got === of ? "Every one. Well done." : got >= of * 0.7 ? "Nearly there." : "Read the notes once more, then try again."} ${later}</p>
       <div class="actions" style="justify-content:center">
         ${missed ? `<button class="btn primary" data-action="quiz-missed">Practise the ${missed} I missed</button>` : ""}
-        <button class="btn${missed ? "" : " primary"}" data-action="quiz-again">Start again</button>
-        <a class="btn ghost" href="${sessionHash(s.id)}">Read the notes</a>
+        ${quiz.waiting ? `<button class="btn${missed ? "" : " primary"}" data-action="quiz-next">Next ${Math.min(quiz.waiting, S.practise?.deckSize || quiz.waiting)}</button>`
+          : `<button class="btn${missed || mixed ? "" : " primary"}" data-action="quiz-again">Start again</button>`}
+        ${mixed ? `<a class="btn ghost" href="#/practise">All subjects</a>` : `<a class="btn ghost" href="${sessionHash(quiz.id)}">Read the notes</a>`}
       </div></div></div>`;
     return;
   }
@@ -1105,12 +1414,14 @@ function drawPractise(body, s) {
   const said = card.time ? (card.link
       ? `<a class="said" href="${esc(card.link)}" target="_blank" rel="noopener noreferrer">said at ${esc(card.time)} ↗</a>`
       : `<span class="said">said at ${esc(card.time)}</span>`) : "";
-  body.innerHTML = `<div class="practise">${bar}${upsell}<div class="deck">
+  const d = parseDate(card.started);
+  const from = mixed ? `<a class="card-class" href="${sessionHash(card.session)}">From ${esc(card.title)}${d ? ` · ${esc(dayLabel(d))}` : ""}</a>` : "";
+  body.innerHTML = `<div class="practise">${above}<div class="deck">
     <div class="deck-top"><span>${quiz.i + 1} of ${quiz.order.length}</span><span>${word ? "Word to know" : "Key idea"}</span></div>
     <div class="bar"><i style="width:${(quiz.i / quiz.order.length) * 100}%"></i></div>
     <p class="card-q">${inline(card.question)}</p>
     <p class="card-hint">${word ? "What does it mean?" : "Answer in your head first."}</p>
-    ${quiz.shown ? `<div class="card-a"><p>${inline(card.answer)}</p>${said}</div>` : ""}
+    ${quiz.shown ? `<div class="card-a"><p>${inline(card.answer)}</p>${said}</div>${from}` : ""}
     <div class="actions">${quiz.shown
       ? `<button class="btn" data-action="quiz-wrong">Not yet <span class="kbd">1</span></button><button class="btn good" data-action="quiz-right">Got it <span class="kbd">2</span></button>`
       : `<button class="btn primary" data-action="quiz-show">Show answer <span class="kbd" style="color:inherit;border-color:currentColor;opacity:.6">Space</span></button>`}</div>
@@ -1118,17 +1429,20 @@ function drawPractise(body, s) {
 }
 
 function quizStep(action) {
-  const r = route();
-  const s = detailCache.get(r.id);
-  if (!quiz || !s || r.name !== "session" || r.tab !== "practise") return;
+  if (!quizHere()) return;
+  if (action === "next") return renderDeck($("#main"), route(), true);
   if (action === "show") quiz.shown = true;
   else if (action === "right" || action === "wrong") {
     if (!quiz.shown) return;
-    (action === "right" ? quiz.right : quiz.wrong).push(quiz.order[quiz.i]);
+    const card = quiz.order[quiz.i], right = action === "right";
+    (right ? quiz.right : quiz.wrong).push(card);
     quiz.i += 1; quiz.shown = false;
-  } else if (action === "again") startQuiz(quiz.id, quiz.all);
-  else if (action === "missed") { const missed = quiz.wrong; startQuiz(quiz.id, quiz.all); quiz.order = shuffled(missed); }
-  drawPractise($("#doc-body"), s);
+    card.due = false;
+    lastAnswer = api("/api/practise", { session: card.session, card: card.id, right })
+      .then(refreshPractise, (e) => toast(`That answer was not saved: ${e.message}`));
+  } else if (action === "again") { const { above, written, waiting } = quiz; startQuiz(quiz.id, quiz.all); Object.assign(quiz, { above, written, waiting }); }
+  else if (action === "missed") quiz = { ...quiz, order: shuffled(quiz.wrong), i: 0, shown: false, right: [], wrong: [] };
+  drawQuiz();
 }
 
 /* ---------------------------------------------------------------- settings */
@@ -1184,6 +1498,8 @@ function drawSettings(main) {
       ${row("auto_update", "Check for updates when NoteTaker starts", "", updates)}
       <h2 class="set-title">This computer</h2>
       ${row("", "Check that everything works", "The microphone, system audio and the notes writer.", `<button class="btn" data-action="check"${busy() ? " disabled" : ""}>Check this computer</button>`)}
+      ${row("", "Free up space", `Recordings of finished classes older than ${settings.cleanup.days} days. Their notes and transcripts stay.`,
+        settings.cleanup.count ? `<button class="btn" data-action="cleanup"${busy() ? " disabled" : ""}>Delete ${settings.cleanup.count === 1 ? "1 recording" : `${settings.cleanup.count} recordings`} · ${fileSize(settings.cleanup.bytes)}</button>` : '<p class="hint">Nothing to clean up.</p>')}
       ${row("", "Your classes are kept in", "Recordings, transcripts and notes. Nothing is uploaded.", `<span class="path">${esc(settings.dataDir)}</span>`)}
     </div></section>`;
 }
@@ -1212,7 +1528,7 @@ async function poll() {
     const prev = S.job, first = !S.loaded;
     const data = await api("/api/state");
     Object.assign(S, data, { loaded: true, polledAt: Date.now() });
-    if (first) { render(); }
+    if (first) { render(); refreshPractise(); }
     else {
       if (onJobChange(prev, S.job)) return schedulePoll(busy() ? 1000 : 6000);
       renderSide();
@@ -1230,7 +1546,7 @@ async function poll() {
 // What the job view shows, without the clock: re-render only when it changes,
 // so a log being read does not jump back to the top every second.
 function jobKey(j) {
-  return j ? [j.id, j.status, j.stopping, j.session, j.log.length, j.log[j.log.length - 1], (j.heard || []).join("|")].join("\u0000") : "";
+  return j ? [j.id, j.status, j.stopping, j.session, j.log.length, j.log[j.log.length - 1], (j.heard || []).join("|"), (j.alerts || []).length].join("\u0000") : "";
 }
 
 function onJobChange(prev, job) {
@@ -1239,6 +1555,7 @@ function onJobChange(prev, job) {
   if (!finished) return false;
   // Whatever just finished may have changed any class.
   detailCache.clear();
+  refreshPractise();
   const r = route();
   if (job.kind === "quiz" && job.status === "done") {
     toast("Practice questions are ready");
@@ -1263,6 +1580,7 @@ function onJobChange(prev, job) {
 document.addEventListener("click", async (ev) => {
   const play = ev.target.closest(".play[data-href]");
   if (play) { ev.preventDefault(); window.open(play.dataset.href, "_blank", "noopener,noreferrer"); return; }
+  const link = ev.target.closest(".menu a"); if (link) link.closest(".menu").open = false;
   const t = ev.target.closest("[data-mode],[data-minutes],[data-subject],[data-action],[data-tab],[data-set],[data-theme-choice]");
   if (!t || t.disabled) return;
   if (t.dataset.set) { saveSetting(t.dataset.set, t.dataset.set === "class_minutes" ? Number(t.dataset.value) : t.dataset.value); return; }
@@ -1276,6 +1594,7 @@ document.addEventListener("click", async (ev) => {
 
   const a = t.dataset.action;
   const r = route();
+  const menu = t.closest(".menu"); if (menu) menu.open = false;
   if (a === "stop") {
     if (S.job.kind === "record" || confirm("Cancel this? Anything already saved is kept.")) {
       try { const { job } = await api("/api/job/stop", {}); S.job = job; S.polledAt = Date.now(); renderJob($("#main")); renderSide(); }
@@ -1288,7 +1607,32 @@ document.addEventListener("click", async (ev) => {
   } else if (a === "write" && r.name === "session") {
     startJob({ kind: "summarize", session: r.id });
   } else if (a === "rewrite" && r.name === "session") {
-    if (confirm("Write these notes again? The current notes will be replaced.")) startJob({ kind: "summarize", session: r.id, rerun: true });
+    if (confirm("Write these notes again? The current ones are kept as the version before, under Edit.")) startJob({ kind: "summarize", session: r.id, rerun: true });
+  } else if (a === "edit" && r.name === "session") {
+    const s = detailCache.get(r.id);
+    editing = { id: s.id, base: s.notesHash, original: s.notes, draft: s.notes, error: "" };
+    renderSession($("#main"), s.id, "notes").then(() => $("#edit-text")?.focus());
+  } else if (a === "edit-cancel") {
+    if (unsaved() && !confirm("Throw away your changes?")) return;
+    const id = editing.id; editing = null;
+    detailCache.delete(id);  // they may have been written again meanwhile
+    renderSession($("#main"), id, "notes");
+  } else if (a === "edit-previous") {
+    if (unsaved() && !confirm("Replace what you typed with the version before?")) return;
+    editing.draft = detailCache.get(editing.id)?.previous || editing.draft;
+    $("#edit-text").value = editing.draft;
+    toast("Press Save to keep this version");
+  } else if (a === "pdf" && r.name === "session") {
+    downloadPdf(r.id);
+  } else if (a === "cleanup") {
+    const c = settings.cleanup;
+    if (confirm(`Delete ${c.count === 1 ? "1 recording" : `${c.count} recordings`} (${fileSize(c.bytes)})? The notes and transcripts stay, but you can no longer listen to these classes.`)) startJob({ kind: "cleanup" });
+  } else if (a === "rename" && r.name === "session") {
+    startRename(detailCache.get(r.id));
+  } else if (a === "rename-cancel") {
+    renderSession($("#main"), r.id, r.tab);
+  } else if (a === "delete" && r.name === "session") {
+    deleteClass(detailCache.get(r.id));
   } else if (a === "quiz-make" && r.name === "session") {
     startJob({ kind: "quiz", session: r.id });
   } else if (a === "quiz-new" && r.name === "session") {
@@ -1302,7 +1646,24 @@ document.addEventListener("click", async (ev) => {
 });
 
 document.addEventListener("toggle", (ev) => { if (ev.target.id === "job-details") detailsOpen = ev.target.open; }, true);
-document.addEventListener("submit", (ev) => { if (ev.target.id === "new-form") { ev.preventDefault(); submitNew(); } });
+document.addEventListener("submit", (ev) => {
+  const run = { "new-form": submitNew, "editor": saveEdit, "rename-form": saveRename }[ev.target.id];
+  if (run) { ev.preventDefault(); run(); }
+});
+document.addEventListener("input", (ev) => { if (ev.target.id === "edit-text" && editing) editing.draft = ev.target.value; });
+// A line of the transcript plays from there, unless its text is being selected.
+document.addEventListener("click", (ev) => {
+  const row = ev.target.closest(".can-play .tr-row");
+  if (row && !String(getSelection())) playFrom(row);
+});
+// A menu closes on a click elsewhere, or with Escape.
+document.addEventListener("click", (ev) => { document.querySelectorAll(".menu[open]").forEach((m) => { if (!m.contains(ev.target)) m.open = false; }); });
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape") return;
+  const m = $(".menu[open]");
+  if (m) { m.open = false; m.querySelector("summary").focus(); }
+  else if ($("#rename-form")) renderSession($("#main"), route().id, route().tab);
+});
 document.addEventListener("input", (ev) => { if (ev.target.id === "f-title") { form.title = ev.target.value; document.querySelectorAll("[data-subject]").forEach((c) => c.setAttribute("aria-pressed", c.dataset.subject === form.title)); } });
 $("#search").addEventListener("input", renderSide);
 $("#search").addEventListener("keydown", (ev) => {
@@ -1318,15 +1679,26 @@ document.addEventListener("change", (ev) => {
 });
 // Flashcards from the keyboard: Space shows the answer, 1 / 2 mark it.
 document.addEventListener("keydown", (ev) => {
-  const r = route();
-  if (r.name !== "session" || r.tab !== "practise" || !quiz) return;
+  if (!quizHere()) return;
   if (ev.target.closest("input, select, textarea") || ev.metaKey || ev.ctrlKey || ev.altKey) return;
   if ((ev.key === " " || ev.key === "Enter") && !quiz.shown && quiz.i < quiz.order.length) { ev.preventDefault(); quizStep("show"); }
   else if (quiz.shown && (ev.key === "1" || ev.key === "ArrowLeft")) quizStep("wrong");
   else if (quiz.shown && (ev.key === "2" || ev.key === "ArrowRight")) quizStep("right");
 });
-window.addEventListener("hashchange", () => { render(); $("#main").scrollTop = 0; });
-document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+window.addEventListener("hashchange", () => {
+  const r = route();
+  if (editing && !(r.name === "session" && r.id === editing.id)) {
+    if (unsaved() && !confirm("Leave without saving your changes to these notes?")) {
+      location.hash = sessionHash(editing.id);
+      return;
+    }
+    editing = null;
+  }
+  render();
+  $("#main").scrollTop = 0;
+});
+window.addEventListener("beforeunload", (ev) => { if (unsaved()) ev.preventDefault(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { poll(); refreshPractise(); } });
 setInterval(tick, 500);
 
 render();

@@ -18,13 +18,14 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Callable
 
 from . import config, languages
 
 QUIZ_NAME = "quiz.json"
+NOTES_NAME = "notes.md"
 
 _BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+(.*?)\s*$")
 _STAMP = re.compile(r"\s*\((?:\[(\d{1,2}:\d{2}(?::\d{2})?)\]\([^)]*\)|(\d{1,2}:\d{2}(?::\d{2})?))\)\s*$")
@@ -180,11 +181,41 @@ def save(folder: Path, cards: list[Card]) -> None:
 
 
 def load(folder: Path) -> list[Card] | None:
+    """The saved cards that still match the notes, or None to write new ones.
+
+    Notes can be corrected or written again after the questions were. An
+    answer that is no longer in the notes would teach the very mistake that
+    was corrected, so its card goes. Words to know need no model, so they are
+    always read fresh.
+    """
     try:
         data = json.loads((folder / QUIZ_NAME).read_text(encoding="utf-8"))
-        return [Card(**item) for item in data]
+        saved = [Card(**item) for item in data]
     except (OSError, ValueError, TypeError):
         return None
+    try:
+        found = sections((folder / NOTES_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return saved  # nothing to check them against
+    ideas = [c for c in saved if c.kind != "word"]
+    times = dict(found["ideas"])
+    kept = [replace(c, time=times[c.answer]) for c in ideas if c.answer in times]
+    if ideas and not kept:
+        return None
+    return word_cards(found["words"]) + kept
+
+
+def cards_for(session) -> tuple[list[Card], bool]:
+    """(cards, written): the saved practice questions, or failing that the
+    'words to know' flashcards, which need no model and are made on the spot."""
+    saved = load(session.directory)
+    if saved is not None:
+        return saved, True
+    try:
+        markdown = session.notes_path.read_text(encoding="utf-8")
+    except OSError:
+        return [], False
+    return build(markdown, session.language, use_model=False), False
 
 
 def to_anki(cards: list[Card], deck: str) -> str:

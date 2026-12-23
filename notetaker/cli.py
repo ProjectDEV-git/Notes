@@ -277,6 +277,34 @@ class _WindowLink:
         return now - self._changed > self.GRACE_SECONDS
 
 
+class _PlainAlerts:
+    """Says each problem once when there is no live panel to show it in.
+
+    The NoteTaker window runs recordings this way and shows every line that
+    starts with "warning:", so a silent microphone is noticed in class and not
+    at home.
+    """
+
+    def __init__(self) -> None:
+        self._said: set[str] = set()
+
+    def _say(self, message: str) -> None:
+        if message in self._said:
+            return
+        self._said.add(message)
+        # One unwrapped line, printed as it is: errors may contain [brackets].
+        line = "warning: " + " ".join(message.split())
+        if console:
+            console.print(line, markup=False, soft_wrap=True, highlight=False)
+        else:
+            print(line)
+
+    def show(self, state) -> None:
+        for message in (state.silent_input, state.error):
+            if message:
+                self._say(message)
+
+
 def cmd_record(args: argparse.Namespace) -> int:
     config.ensure_dirs()
 
@@ -313,7 +341,7 @@ def cmd_record(args: argparse.Namespace) -> int:
     if later:
         echo("[dim]recording sound only. Write the notes afterwards with: notes catchup[/dim]")
     else:
-        echo(f"[dim]loading {args.model} model...[/dim]")
+        echo(f"[dim]the {args.model} speech model loads while the class is being recorded[/dim]")
     try:
         pipeline.start()
     except (AudioError, ValueError, OSError, ImportError) as exc:
@@ -361,7 +389,9 @@ def cmd_record(args: argparse.Namespace) -> int:
                     stopping.wait(0.25)
         else:
             echo(f"recording from {label}. Press Ctrl-C to stop.")
+            alerts = _PlainAlerts()
             while not stopping.is_set():
+                alerts.show(pipeline.state)
                 left = remaining()
                 if (left is not None and left <= 0) or pipeline.state.capture_stopped:
                     break
@@ -398,9 +428,12 @@ def cmd_record(args: argparse.Namespace) -> int:
         if not drained:
             # The chunks are still on disk, so this is recoverable. Say so
             # rather than leaving the student thinking the class was lost.
+            why = ("part of the class could not be transcribed"
+                   if pipeline.state.error else "transcription did not finish in time")
             echo(
-                f"[yellow]transcription did not finish in time[/yellow] "
-                f"({pipeline.state.undrained_chunks} chunks left). Nothing is lost.\n"
+                f"[yellow]{why}[/yellow] "
+                f"({pipeline.state.undrained_chunks} chunks left). Nothing is lost: "
+                "the whole recording is saved.\n"
                 f"[dim]Finish it later with:  notes catchup[/dim]"
             )
 
@@ -421,7 +454,11 @@ def cmd_record(args: argparse.Namespace) -> int:
         return 0
 
     if not segments:
-        echo("[yellow]no speech detected, skipping summary[/yellow]")
+        if drained:
+            echo("[yellow]no speech detected, skipping summary[/yellow]")
+        else:
+            echo("[yellow]nothing is transcribed yet, but the sound is saved.[/yellow] "
+                 "Write the notes with:  notes catchup")
         return 0
 
     if args.no_summary:
@@ -846,6 +883,15 @@ def _import_playlist(args: argparse.Namespace, playlist, language: str | None) -
 # --------------------------------------------------------------------------
 # list / show / export
 # --------------------------------------------------------------------------
+def _audio_length(session: store.Session) -> float:
+    from .audio import wav_duration
+
+    try:
+        return wav_duration(session.audio_path)
+    except Exception:
+        return 0.0
+
+
 def cmd_catchup(args: argparse.Namespace) -> int:
     """Finish every class that was recorded but never written up.
 
@@ -910,10 +956,11 @@ def cmd_catchup(args: argparse.Namespace) -> int:
                     )
                     failed += 1
                     continue
-                # A session recorded with --later has no detected language yet.
+                # A session recorded with --later has no detected language yet,
+                # and one cut off by a crash has no length either.
                 store.finish_session(
                     session.id,
-                    duration=session.duration,
+                    duration=session.duration or _audio_length(session),
                     language=transcriber.language,
                 )
                 session = store.get_session(session.id) or session
@@ -996,9 +1043,12 @@ def _latest_with_notes() -> store.Session | None:
 
 def cmd_quiz(args: argparse.Namespace) -> int:
     """Practice questions and flashcards from a class's notes."""
-    import random
-
     from . import quiz
+
+    if args.due or args.subject:
+        if args.new:
+            return fail("--new writes questions for one class:  notes quiz CLASS --new")
+        return _quiz_deck(args)
 
     try:
         session = store.resolve_session(args.session) if args.session else _latest_with_notes()
@@ -1027,10 +1077,62 @@ def cmd_quiz(args: argparse.Namespace) -> int:
     if not cards:
         return fail("no practice questions could be made from these notes")
 
+    return _practise([(session, card) for card in cards], session.title, session.id, args)
+
+
+def _quiz_deck(args: argparse.Namespace) -> int:
+    """Cards from several classes: a subject, what is due today, or both."""
+    from . import practice
+
+    deck, title = [], "Due today" if args.due else ""
+    if args.session:
+        try:
+            chosen = [store.resolve_session(args.session)]
+        except KeyError as exc:
+            return fail(str(exc))
+    else:
+        chosen = store.list_sessions()
+    if args.subject:
+        wanted = practice.subject_key(args.subject)
+        named = [(practice.subject_key(s.title), s) for s in chosen]
+        # "physics" means the subject called that, or else every class with it
+        # in the name ("Physics week 4").
+        chosen = ([s for key, s in named if key == wanted]
+                  or [s for key, s in named if wanted in key])
+        if not chosen:
+            return fail(f"no class called {args.subject!r}. See them with:  notes all")
+        title = " · ".join(filter(None, [args.subject, title]))
+    if args.due:
+        ids = {s.id for s in chosen}
+        due = [c for c in practice.due_cards() if c.session.id in ids]
+        deck = due[:practice.DECK_SIZE]
+        if not deck:
+            if any(practice.class_cards(s) for s in chosen):
+                echo("[green]Nothing is due today.[/green] "
+                     "[dim]Cards come back when it is time to see them again.[/dim]")
+                return 0
+        elif len(due) > len(deck):
+            echo(f"[dim]{len(due)} cards are due. Here are the first {len(deck)}.[/dim]")
+    else:
+        deck = [c for s in chosen for c in practice.class_cards(s)]
+    if not deck:
+        return fail("no practice cards yet. Write some with:  notes quiz CLASS")
+    return _practise([(c.session, c.card) for c in deck], title,
+                     store.slugify(title), args, by_class=True)
+
+
+def _practise(deck: list, title: str, name: str, args: argparse.Namespace,
+              by_class: bool = False) -> int:
+    """Save, list or ask a deck of (class, card)."""
+    import random
+
+    from . import practice, quiz
+
+    cards = [card for _, card in deck]
     if args.anki is not None:
         destination = (config.user_path(args.anki) if args.anki
-                       else config.caller_dir() / f"{session.id}-flashcards.txt")
-        destination.write_text(quiz.to_anki(cards, session.title), encoding="utf-8")
+                       else config.caller_dir() / f"{name}-flashcards.txt")
+        destination.write_text(quiz.to_anki(cards, title), encoding="utf-8")
         echo(f"[green]{len(cards)} flashcards saved:[/green] {destination}\n"
              "[dim]In Anki: File > Import, then pick that file.[/dim]")
         return 0
@@ -1043,29 +1145,46 @@ def cmd_quiz(args: argparse.Namespace) -> int:
             echo(f"   {escape(card.answer)}" + (f" [dim]({card.time})[/dim]" if card.time else ""))
         return 0
 
-    from .menu import ask
+    def ask(prompt: str) -> str:
+        # Ctrl-C and Ctrl-D stop. Anything else would count a card nobody
+        # answered as missed.
+        try:
+            return input(prompt).strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return "q"
 
-    order = list(cards)
+    order = list(deck)
     if not args.in_order:
         random.shuffle(order)
-    echo(f"[bold]{escape(session.title)}[/bold]: {len(order)} questions. "
+    echo(f"[bold]{escape(title)}[/bold]: {len(order)} questions. "
          "[dim]Answer in your head, then press Enter. Type q to stop.[/dim]")
     score = asked = 0
-    for number, card in enumerate(order, start=1):
-        echo(f"\n[bold]{number}/{len(order)}.[/bold] {escape(card.question)}")
-        if ask("  (Enter to see the answer) ", "").lower() == "q":
+    missed_in = None
+    for number, (session, card) in enumerate(order, start=1):
+        source = f" [dim]({escape(session.title)})[/dim]" if by_class else ""
+        echo(f"\n[bold]{number}/{len(order)}.[/bold] {escape(card.question)}{source}")
+        if ask("  (Enter to see the answer) ") == "q":
             break
         when = f" [dim](said at {card.time})[/dim]" if card.time else ""
         echo(f"  [cyan]{escape(card.answer)}[/cyan]{when}")
-        reply = ask("  Did you get it? [y/N/q] ", "n").lower()
+        reply = ask("  Did you get it? [y/N/q] ")
         if reply == "q":
             break
         asked += 1
-        score += reply.startswith("y")
+        right = reply.startswith("y")
+        score += right
+        if not right:
+            missed_in = session
+        try:
+            practice.record(session, practice.card_id(card), right)
+        except OSError as exc:
+            echo(f"[yellow]could not save that answer: {exc}[/yellow]")
     if asked:
         echo(f"\n[green]You got {score} of {asked}.[/green]")
-        if score < asked:
-            echo(f"[dim]Read the notes again with:  notes show {session.id}[/dim]")
+        if missed_in is not None:
+            echo(f"[dim]Read the notes again with:  notes show {missed_in.id}\n"
+                 "The ones you missed come back tomorrow:  notes quiz --due[/dim]")
     return 0
 
 
@@ -1081,6 +1200,8 @@ def cmd_cleanup(args: argparse.Namespace) -> int:
     """Free space by deleting old recordings. Notes and transcripts stay."""
     from .menu import confirm
 
+    if not args.dry_run:
+        store.purge_trash()
     sessions = store.audio_to_free(args.older_than)
     if not sessions:
         echo(f"[green]Nothing to clean up.[/green] [dim]No finished class older than "
@@ -1113,6 +1234,72 @@ def cmd_cleanup(args: argparse.Namespace) -> int:
         except OSError as exc:
             echo(f"[yellow]could not delete {session.audio_path}: {exc}[/yellow]")
     echo(f"[green]Freed {_size(freed)}.[/green]")
+    return 0
+
+
+def cmd_rename(args: argparse.Namespace) -> int:
+    try:
+        session = store.resolve_session(args.session)
+        renamed = store.rename_session(session.id, " ".join(args.title))
+    except (KeyError, ValueError, store.BusyError) as exc:
+        return fail(_reason(exc))
+    echo(f"[green]renamed:[/green] {session.title} → {renamed.title}")
+    return 0
+
+
+def _reason(exc: Exception) -> str:
+    """str(KeyError) wraps its message in quotes; the student should not see them."""
+    return str(exc.args[0]) if isinstance(exc, KeyError) and exc.args else str(exc)
+
+
+def cmd_delete(args: argparse.Namespace) -> int:
+    """Delete a class. It can be brought back for a month."""
+    from .menu import confirm
+
+    try:
+        session = store.resolve_session(args.session)
+    except KeyError as exc:
+        return fail(_reason(exc))
+    when = session.started_at.replace("T", " ")[:16]
+    if not args.yes:
+        if not sys.stdin.isatty():
+            return fail("add --yes to delete without being asked")
+        if not confirm(f"Delete {session.title} ({when}), with its recording and notes?",
+                       default=False):
+            echo("[dim]Nothing was deleted.[/dim]")
+            return 0
+    try:
+        store.trash_session(session.id)
+    except (KeyError, store.BusyError, OSError) as exc:
+        return fail(f"could not delete it: {_reason(exc)}")
+    echo(f"[green]deleted:[/green] {session.title}\n"
+         f"[dim]Changed your mind? For {store.TRASH_DAYS} days:  notes undelete {session.id}[/dim]")
+    return 0
+
+
+def cmd_undelete(args: argparse.Namespace) -> int:
+    trash = store.list_trash()
+    if not args.session:
+        if not trash:
+            echo("No deleted classes.")
+            return 0
+        echo(f"Deleted classes are kept for {store.TRASH_DAYS} days:")
+        for item in trash:
+            echo(f"  • {item.title} [dim]{item.id}[/dim]")
+        echo("[dim]Bring one back with:  notes undelete NAME[/dim]")
+        return 0
+    needle = args.session.lower()
+    found = [t for t in trash if t.id == args.session] or [
+        t for t in trash if needle in t.id.lower() or needle in t.title.lower()]
+    if not found:
+        return fail(f"no deleted class matching {args.session!r}")
+    if len(found) > 1:
+        return fail(f"{args.session!r} is ambiguous, matches: {', '.join(t.id for t in found[:5])}")
+    try:
+        session = store.restore_session(found[0].id)
+    except (KeyError, OSError) as exc:
+        return fail(f"could not bring it back: {_reason(exc)}")
+    echo(f"[green]back again:[/green] {session.title} [dim]{session.id}[/dim]")
     return 0
 
 
@@ -1550,6 +1737,19 @@ def build_parser() -> argparse.ArgumentParser:
     cleanup.add_argument("--dry-run", action="store_true", help="only show what would go")
     cleanup.add_argument("--yes", "-y", action="store_true", help="do not ask first")
 
+    rename = subparsers.add_parser("rename", help="give a class another name")
+    rename.add_argument("session", help="session id or part of the title")
+    rename.add_argument("title", nargs="+", help="the new name")
+
+    delete = subparsers.add_parser(
+        "delete", help=f"delete a class (it can come back for {store.TRASH_DAYS} days)")
+    delete.add_argument("session", help="session id or part of the title")
+    delete.add_argument("--yes", "-y", action="store_true", help="do not ask first")
+
+    undelete = subparsers.add_parser("undelete", help="bring a deleted class back")
+    undelete.add_argument("session", nargs="?", default=None,
+                          help="session id or part of the title; leave out to list them")
+
     quiz_cmd = subparsers.add_parser(
         "quiz", help="practise with questions and flashcards from a class's notes"
     )
@@ -1559,6 +1759,10 @@ def build_parser() -> argparse.ArgumentParser:
                           help="print every question and answer instead of asking")
     quiz_cmd.add_argument("--anki", nargs="?", const="", default=None, metavar="FILE",
                           help="save flashcards for Anki (File > Import)")
+    quiz_cmd.add_argument("--due", action="store_true",
+                          help="only cards that are due today, from every class")
+    quiz_cmd.add_argument("--subject", default=None, metavar="NAME",
+                          help="cards from every class of a subject")
     quiz_cmd.add_argument("--in-order", action="store_true", help="do not shuffle")
     quiz_cmd.add_argument("--new", action="store_true", help="write fresh questions")
     quiz_cmd.add_argument("--model", default=config.SUMMARY_MODEL, help="Ollama model")
@@ -1628,6 +1832,9 @@ COMMANDS = {
     "summarize": cmd_summarize,
     "export": cmd_export,
     "lang": cmd_lang,
+    "rename": cmd_rename,
+    "delete": cmd_delete,
+    "undelete": cmd_undelete,
 }
 
 

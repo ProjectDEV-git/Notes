@@ -16,13 +16,17 @@ from pathlib import Path
 from typing import Callable
 
 from . import config, store, summarize
-from .asr import Segment, Transcriber, TranscriptWriter
+from .asr import Segment, Transcriber, TranscriptWriter, check_model_name
 from . import audio
 from .audio import AudioSource, Recorder, rms_level
 
 # Below this RMS a chunk is digital silence, not a quiet room. A blocked mic on
 # macOS/Windows delivers exact zeros; even a silent classroom has hiss.
 SILENCE_RMS = 1e-4
+
+# How often the class folder is marked as still being recorded. Well inside
+# store.RECORDING_STALE_SECONDS, so a busy laptop never looks like a crash.
+MARKER_SECONDS = 5.0
 
 
 @dataclass
@@ -41,6 +45,9 @@ class PipelineState:
     # Set when stop() gave up before the ASR worker had drained its backlog.
     # The chunks are still on disk and can be finished later.
     undrained_chunks: int = 0
+    # Chunks the speech model could not transcribe, even on a second try. The
+    # transcript has a gap there until `notes catchup` redoes the class.
+    failed_chunks: int = 0
     # Key/admin points already extracted by the live-notes thread, and how many
     # segments they cover. Reused at finish so an hour of MAP work is not
     # repeated after the bell.
@@ -118,15 +125,21 @@ class RecordingPipeline:
         self._chunk_cost: float = 0.0
         self._asr_thread: threading.Thread | None = None
         self._silence_checked = False
+        self._finished = threading.Event()
+        self._worker_died = False
 
     # -- lifecycle ------------------------------------------------------
     def start(self) -> None:
-        # Load the model before recording so startup latency does not eat
-        # the first minute of the lecture. Audio-only mode skips this
-        # entirely, which is the point: no model, no CPU load, no hot laptop.
+        # Record first, load the speech model second. Loading takes seconds,
+        # and the first time it is a 500 MB download: the start of the class
+        # must not be lost to it. Chunks wait on disk until the model is ready.
+        # Audio-only mode never loads one, which is the point: no CPU load, no
+        # hot laptop.
         if self.transcribe:
-            self._transcriber = Transcriber(self.model, language=self.language)
+            check_model_name(self.model)
         self.recorder.start()
+        self._mark_recording()
+        threading.Thread(target=self._marker_loop, name="marker", daemon=True).start()
 
         self._threads = [threading.Thread(target=self._tick_loop, name="tick", daemon=True)]
         if self.transcribe:
@@ -156,7 +169,8 @@ class RecordingPipeline:
     def stop(self, timeout: float | None = None) -> bool:
         """Stop capture and wait for the ASR worker to drain remaining chunks.
 
-        Returns True when the worker drained. When it did not, the leftover
+        Returns True when every chunk was transcribed. When not (out of time,
+        a chunk that kept failing, or a speech model that never loaded), the leftover
         chunks stay on disk and `state.undrained_chunks` says how many, so the
         caller can tell the user how to finish the job rather than deleting
         their audio.
@@ -167,17 +181,23 @@ class RecordingPipeline:
 
         # The ASR worker is the only thread whose unfinished work loses data,
         # so it gets the whole budget; the display threads exit promptly.
-        drained = True
         if self._asr_thread is not None:
             self._asr_thread.join(timeout=budget)
-            drained = not self._asr_thread.is_alive()
         for thread in self._threads:
             if thread is not self._asr_thread:
                 thread.join(timeout=10.0)
 
         with self._lock:
-            self.state.undrained_chunks = 0 if drained else self._pending_on_disk()
-        return drained
+            if self._asr_thread is None:
+                left = 0
+            else:
+                left = self._pending_on_disk() + self.state.failed_chunks
+                # A worker that is still busy, or that died, has not finished,
+                # whatever the count of files says. "Finished" deletes them.
+                if self._asr_thread.is_alive() or self._worker_died:
+                    left = max(left, 1)
+            self.state.undrained_chunks = left
+        return left == 0
 
     # -- worker threads --------------------------------------------------
     def _pending_on_disk(self) -> int:
@@ -188,8 +208,53 @@ class RecordingPipeline:
             return 0
         return max(on_disk - self.state.chunks_done, 0)
 
-    def _transcribe_loop(self) -> None:
+    def _mark_recording(self) -> None:
+        try:
+            (self.session.directory / store.RECORDING_MARKER).touch()
+        except OSError:
+            pass  # a hint for other processes, never worth failing a class for
+
+    def _marker_loop(self) -> None:
+        """Until finish(), not stop(): the backlog is still being read after."""
+        while not self._finished.wait(MARKER_SECONDS):
+            self._mark_recording()
+
+    def _transcribe_with_retry(self, chunk: Path, index: int) -> list[Segment] | None:
+        """The chunk's segments, or None if it cannot be transcribed.
+
+        One bad chunk (a moment without memory, say) must not end transcription
+        for the rest of the class.
+        """
         assert self._transcriber is not None
+        for attempt in (1, 2):
+            try:
+                return self._transcriber.transcribe_chunk(
+                    chunk,
+                    offset_seconds=index * self._chunk_seconds,
+                    chunk_index=index,
+                )
+            except Exception as exc:
+                if attempt == 2:
+                    with self._lock:
+                        self.state.failed_chunks += 1
+                        self.state.error = (
+                            f"part of the class could not be transcribed ({exc}). "
+                            "The sound is saved; notes catchup will redo it"
+                        )
+        return None
+
+    def _transcribe_loop(self) -> None:
+        try:
+            self._transcriber = Transcriber(self.model, language=self.language)
+        except Exception as exc:
+            self._worker_died = True
+            with self._lock:
+                self.state.error = (
+                    f"the speech model could not be loaded ({exc}). The sound is still "
+                    "being recorded; notes catchup will transcribe it"
+                )
+            self._notify()
+            return
         try:
             with TranscriptWriter(self.session.transcript_path) as writer:
                 for index, chunk in enumerate(self.recorder.chunks()):
@@ -199,11 +264,7 @@ class RecordingPipeline:
                         level = 0.0
 
                     started = time.monotonic()
-                    segments = self._transcriber.transcribe_chunk(
-                        chunk,
-                        offset_seconds=index * self._chunk_seconds,
-                        chunk_index=index,
-                    )
+                    segments = self._transcribe_with_retry(chunk, index) or []
                     writer.write(segments)
                     elapsed = time.monotonic() - started
                     # Exponential moving average: recent chunks predict the
@@ -220,8 +281,12 @@ class RecordingPipeline:
                         self.state.language = self._transcriber.language
                     self._notify()
         except Exception as exc:  # keep the recording alive; surface the problem
+            self._worker_died = True
             with self._lock:
-                self.state.error = f"transcription stopped: {exc}"
+                self.state.error = (
+                    f"transcription stopped: {exc}. The sound is still being "
+                    "recorded; notes catchup will finish it"
+                )
             self._notify()
 
     def _check_silence(self) -> None:
@@ -364,4 +429,9 @@ class RecordingPipeline:
         )
         if cleanup and self.state.finished_cleanly:
             self.recorder.cleanup_chunks()
+        self._finished.set()
+        try:
+            (self.session.directory / store.RECORDING_MARKER).unlink(missing_ok=True)
+        except OSError:
+            pass  # goes stale by itself within a minute
         return duration

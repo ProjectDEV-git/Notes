@@ -514,6 +514,7 @@ class Recorder:
         self._proc: subprocess.Popen | None = None
         self._stop = threading.Event()
         self._started_at: float | None = None
+        self._stopped_at: float | None = None
 
     # -- lifecycle ------------------------------------------------------
     def _input_args(self) -> list[str]:
@@ -610,6 +611,8 @@ class Recorder:
 
     def stop(self) -> None:
         """Signal capture to end. Safe to call more than once."""
+        if self._stopped_at is None:
+            self._stopped_at = time.monotonic()
         self._stop.set()
         proc = self._proc
         if proc is None or proc.poll() is not None:
@@ -633,7 +636,11 @@ class Recorder:
 
     @property
     def elapsed(self) -> float:
-        return 0.0 if self._started_at is None else time.monotonic() - self._started_at
+        """Seconds recorded. Stands still once stopped: transcribing a slow
+        backlog afterwards can take hours that were never part of the class."""
+        if self._started_at is None:
+            return 0.0
+        return (self._stopped_at or time.monotonic()) - self._started_at
 
     @property
     def is_running(self) -> bool:
