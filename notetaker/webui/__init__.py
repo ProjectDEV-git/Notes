@@ -18,6 +18,7 @@ import json
 import os
 import re
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -49,6 +50,13 @@ LOG_LINES = 200
 # The largest request the window may send. A long class's notes are about
 # 20 KB; this leaves room for anyone who pastes a chapter into theirs.
 MAX_BODY = 1024 * 1024
+
+# "Free up space" offers the recordings of finished classes older than this,
+# the same as a plain `notes cleanup`.
+CLEANUP_DAYS = 30
+
+AUDIO_BLOCK = 256 * 1024
+WAV_HEAD = 4096  # comfortably more than the header ffmpeg writes
 
 
 class JobError(ValueError):
@@ -139,6 +147,10 @@ def job_argv(request: dict) -> tuple[str, list[str], str]:
 
     if kind == "catchup":
         return kind, ["catchup"], "Write up waiting classes"
+
+    if kind == "cleanup":
+        # The window has already asked; the CLI has no terminal to ask in.
+        return kind, ["cleanup", "--older-than", str(CLEANUP_DAYS), "--yes"], "Free up space"
 
     if kind == "check":
         return kind, ["check"], "Check this computer"
@@ -557,6 +569,17 @@ def ollama_models() -> list[str]:
     return list(_models_cache["names"])
 
 
+def space_to_free() -> dict:
+    count = size = 0
+    for session in store.audio_to_free(CLEANUP_DAYS):
+        try:
+            size += session.audio_path.stat().st_size
+            count += 1
+        except OSError:
+            continue
+    return {"days": CLEANUP_DAYS, "count": count, "bytes": size}
+
+
 def settings_view() -> dict:
     current = config.effective_settings()
     overridden = {
@@ -571,6 +594,7 @@ def settings_view() -> dict:
         "models": ollama_models(),
         "languages": languages_list(),
         "classMinutes": list(config.CLASS_LENGTH_CHOICES),
+        "cleanup": space_to_free(),
         "dataDir": str(config.DATA_DIR),
         "settingsFile": str(config.SETTINGS_PATH),
     }
@@ -587,14 +611,80 @@ def save_settings(changes: dict) -> dict:
     return settings_view()
 
 
-def _attachment(handler, body: str, title: str, suffix: str) -> None:
+class NoBrowser(RuntimeError):
+    """No installed browser could print the notes to a PDF."""
+
+
+def notes_page(session: store.Session) -> str:
+    """The notes as a page to print, as `notes export --html` makes it."""
+    from .. import printable, quiz
+
+    markdown = session.notes_path.read_text(encoding="utf-8")
+    return printable.to_html(
+        markdown, session.title, quiz.notes_language(markdown, session.language))
+
+
+def notes_pdf(session: store.Session) -> bytes:
+    from .. import printable
+
+    browser = printable.find_browser()
+    if not browser:
+        raise NoBrowser
+    with tempfile.TemporaryDirectory() as folder:
+        page, pdf = Path(folder) / "notes.html", Path(folder) / "notes.pdf"
+        page.write_text(notes_page(session), encoding="utf-8")
+        if not printable.html_to_pdf(page, pdf, browser):
+            raise NoBrowser
+        return pdf.read_bytes()
+
+
+def parse_range(header: str | None, size: int) -> tuple[int, int] | None:
+    """(first, last) byte asked for, or None for the whole file.
+
+    Raises ValueError for a range outside the file. One that cannot be
+    understood is ignored, as the HTTP standard says.
+    """
+    match = re.fullmatch(r"bytes=(\d*)-(\d*)", (header or "").strip())
+    if not match or match.group(0) == "bytes=-":
+        return None
+    first, last = match.groups()
+    if not first:  # the last N bytes
+        if int(last) == 0 or size == 0:
+            raise ValueError("outside the file")
+        return max(size - int(last), 0), size - 1
+    start, end = int(first), int(last) if last else size - 1
+    if last and end < start:
+        return None
+    if start >= size:
+        raise ValueError("outside the file")
+    return start, min(end, size - 1)
+
+
+def wav_header(head: bytes, size: int) -> bytes:
+    """The start of a WAV file with its lengths put right.
+
+    A recording cut off by a crash keeps ffmpeg's placeholder lengths, and a
+    player then shows a 37-hour class nobody can find their place in.
+    """
+    at = head.find(b"data", 12)
+    if head[:4] != b"RIFF" or at < 0 or at + 8 > len(head):
+        return head
+    fixed = bytearray(head)
+    fixed[4:8] = struct.pack("<I", min(size - 8, 0xFFFFFFFF))
+    fixed[at + 4:at + 8] = struct.pack("<I", min(size - at - 8, 0xFFFFFFFF))
+    return bytes(fixed)
+
+
+def _attachment(handler, body: str | bytes, title: str, suffix: str,
+                content_type: str = "text/plain; charset=utf-8") -> None:
     # HTTP headers are Latin-1, so a Thai title goes in the UTF-8 form; the
     # plain one is only for very old browsers.
     name = f"{store.slugify(title)}{suffix}"
     plain = name.encode("ascii", "ignore").decode()
     if not plain.strip("-")[: -len(suffix)]:
         plain = f"notes{suffix}"
-    handler._send(200, body.encode("utf-8"), "text/plain; charset=utf-8", {
+    data = body.encode("utf-8") if isinstance(body, str) else body
+    handler._send(200, data, content_type, {
         "Content-Disposition": f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name)}",
     })
 
@@ -623,10 +713,50 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        # Other web pages cannot embed anything from here, a recording least
+        # of all.
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         for key, value in (extra or {}).items():
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_audio(self, path: Path) -> None:
+        """Stream a recording, or the part of it the player asks for."""
+        try:
+            fh = path.open("rb")
+        except OSError:
+            return self._error("the recording of this class is gone", 404)
+        with fh:
+            size = os.fstat(fh.fileno()).st_size
+            try:
+                part = parse_range(self.headers.get("Range"), size)
+            except ValueError:
+                return self._send(416, b"", "audio/wav", {"Content-Range": f"bytes */{size}"})
+            first, last = part or (0, size - 1)
+            self.send_response(206 if part else 200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(last - first + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            if part:
+                self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.end_headers()
+            head = wav_header(fh.read(WAV_HEAD), size)
+            at, left = first, last - first + 1
+            try:
+                if at < len(head):
+                    block = head[at:at + left]
+                    self.wfile.write(block)
+                    at, left = at + len(block), left - len(block)
+                fh.seek(at)
+                while left > 0 and (block := fh.read(min(left, AUDIO_BLOCK))):
+                    self.wfile.write(block)
+                    left -= len(block)
+            except (ConnectionError, TimeoutError):
+                pass  # the player jumped elsewhere and hung up, as they do
 
     def _json(self, data, status: int = 200) -> None:
         self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"),
@@ -648,6 +778,7 @@ class Handler(BaseHTTPRequestHandler):
                 "Content-Security-Policy": (
                     "default-src 'none'; script-src 'self' 'unsafe-inline'; "
                     "style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
+                    "media-src 'self'; "
                     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
                 ),
             })
@@ -697,11 +828,27 @@ class Handler(BaseHTTPRequestHandler):
                     if not segments:
                         return self._error("no transcript yet", 404)
                     body, suffix = "\n".join(s.text for s in segments) + "\n", ".txt"
+                elif not session.notes_path.exists():
+                    return self._error("no notes yet", 404)
+                elif kind == "pdf":
+                    try:
+                        return _attachment(self, notes_pdf(session), session.title, ".pdf",
+                                           "application/pdf")
+                    except NoBrowser:
+                        return self._error("no browser here could make the PDF", 503)
+                elif kind == "html":
+                    # Shown rather than saved, ready for Ctrl-P.
+                    return self._send(200, notes_page(session).encode("utf-8"),
+                                      "text/html; charset=utf-8", {
+                        "Content-Security-Policy":
+                            "default-src 'none'; style-src 'unsafe-inline'; "
+                            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                    })
                 else:
-                    if not session.notes_path.exists():
-                        return self._error("no notes yet", 404)
                     body, suffix = session.notes_path.read_text(encoding="utf-8"), ".md"
                 return _attachment(self, body, session.title, suffix)
+            if route[2:] == ["audio"]:
+                return self._send_audio(session.audio_path)
             if route[2:] == ["quiz"]:
                 return self._json(quiz_view(session))
             if route[2:] == ["quiz", "anki"]:

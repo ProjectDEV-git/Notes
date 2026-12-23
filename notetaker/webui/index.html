@@ -57,7 +57,9 @@
     --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.3);
   }
 }
+:root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #131312; --panel: #1a1a19; --ink: #ecebe6; --ink-2: #a9a79f; --ink-3: #75736c;
   --line: #2a2a27; --line-2: #383834; --hover: #22221f; --select: #2a2a27;
   --primary: #ecebe6; --on-primary: #151514; --rec: #ff6166; --rec-soft: #3a1d1e;
@@ -308,6 +310,12 @@ details.more > .more-body { margin-top: 14px; display: grid; gap: 14px; }
 .tr-t { font: 12.5px/1.75 var(--mono); color: var(--ink-3); text-decoration: none; }
 a.tr-t:hover { color: var(--ink); }
 .tr-row p { margin: 0; line-height: 1.7; }
+.player { position: sticky; top: 0; z-index: 2; margin-top: 14px; padding: 10px 0; background: var(--panel); }
+.player audio { display: block; width: 100%; height: 40px; }
+.can-play .tr-row { cursor: pointer; }
+.can-play .tr-row:hover .tr-t { color: var(--ink); }
+button.tr-t { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; align-self: start; }
+.tr-row.now { background: var(--hover); box-shadow: -10px 0 0 var(--hover), 10px 0 0 var(--hover); }
 
 .empty {
   margin-top: 32px; padding: 28px; border: 1px dashed var(--line-2); border-radius: 14px;
@@ -537,6 +545,10 @@ function length(sec) {
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
 }
+function fileSize(bytes) {
+  const mb = bytes / 1048576;
+  return mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : mb >= 10 ? `${Math.round(mb)} MB` : `${Math.max(mb, 0.1).toFixed(1)} MB`;
+}
 function parseDate(iso) { const d = new Date(iso); return isNaN(d) ? null : d; }
 function dayKey(d) { return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; }
 function dayLabel(d) {
@@ -660,7 +672,7 @@ function renderSide() {
     const rec = job.kind === "record" && !job.stopping;
     const label = job.kind === "record"
       ? (job.stopping ? "Finishing up" : (job.later ? "Recording sound" : "Recording"))
-      : job.kind === "video" ? "Making notes from video" : job.kind === "check" ? "Checking"
+      : job.kind === "video" ? "Making notes from video" : job.kind === "check" ? "Checking" : job.kind === "cleanup" ? "Freeing up space"
       : job.kind === "quiz" ? "Writing questions" : "Writing notes";
     notices += `<a class="notice running${rec ? "" : " busy"}" href="#/job">
       ${rec ? '<span class="status-dot"></span>' : '<span class="spinner" style="width:14px;height:14px"></span>'}
@@ -721,7 +733,7 @@ function render() {
   const main = $("#main");
   // Something finishing in the background must not wipe out half-typed text.
   if (r.name === "session" && main.dataset.session === r.id &&
-      ($("#rename-form") || (editing && r.tab === "notes" && $("#editor")))) return;
+      ($("#rename-form") || (r.tab === "transcript" && $("#audio") && !$("#audio").paused) || (editing && r.tab === "notes" && $("#editor")))) return;
   if (r.name === "session") return renderSession(main, r.id, r.tab, r.at);
   if (r.name === "search") return renderSearch(main, r.q);
   if (r.name === "settings") return renderSettings(main);
@@ -896,6 +908,7 @@ function renderJob(main) {
     : job.kind === "video" ? "Making notes from the video"
     : job.kind === "catchup" ? "Writing up your classes"
     : job.kind === "check" ? "Checking this computer"
+    : job.kind === "cleanup" ? "Freeing up space"
     : job.kind === "quiz" ? "Writing practice questions" : "Writing notes";
   const sub = job.kind === "record"
     ? (job.later ? "Saving the recording." : "Transcribing the last part, then writing your notes. You can close the lid when it's done.")
@@ -994,7 +1007,12 @@ async function renderSession(main, id, tab, at) {
       <span class="grow"></span>
       ${s.notes && tab === "notes" && !writing ? `<button class="btn ghost" data-action="edit"${off || ' title="Correct these notes"'} aria-label="Edit notes">${icon("edit")}<span>Edit</span></button>
       <button class="btn ghost" data-action="copy" title="Copy notes" aria-label="Copy notes">${icon("copy")}<span>Copy</span></button>
-      <a class="btn ghost" href="/api/sessions/${q}/download?kind=md" download title="Download as a Markdown file" aria-label="Download notes">${icon("download")}<span>Download</span></a>` : ""}
+      <details class="menu"><summary class="btn ghost" title="Download" aria-label="Download notes">${icon("download")}<span>Download</span></summary>
+      <div class="menu-list">
+        <button class="menu-item" data-action="pdf">PDF to print or send</button>
+        <a class="menu-item" href="/api/sessions/${q}/download?kind=md" download>Text file (Markdown)</a>
+        ${s.hasTranscript ? `<a class="menu-item" href="/api/sessions/${q}/download?kind=txt" download>Transcript</a>` : ""}
+      </div></details>` : ""}
       ${more}
     </div>`;
 
@@ -1014,7 +1032,10 @@ async function renderSession(main, id, tab, at) {
     body.innerHTML = `<div class="transcript"><span class="spinner"></span></div>`;
     try {
       const rows = await api(`/api/sessions/${q}/transcript`);
-      body.innerHTML = `<div class="transcript">${rows.map((r) => `<div class="tr-row" data-start="${r.start}"><span class="tr-t">${clock(r.start)}</span><p>${esc(r.text)}</p></div>`).join("") || '<p class="muted">The transcript is empty.</p>'}</div>`;
+      const player = s.hasAudio && rows.length ? `<div class="player"><audio id="audio" controls preload="metadata" src="/api/sessions/${q}/audio"></audio></div>` : "";
+      const stamp = (r) => player ? `<button class="tr-t" title="Play from here" aria-label="Play from ${clock(r.start)}">${clock(r.start)}</button>` : `<span class="tr-t">${clock(r.start)}</span>`;
+      body.innerHTML = `${player}<div class="transcript${player ? " can-play" : ""}">${rows.map((r) => `<div class="tr-row" data-start="${r.start}">${stamp(r)}<p>${esc(r.text)}</p></div>`).join("") || '<p class="muted">The transcript is empty.</p>'}</div>`;
+      if (player) followAudio(body, at);
       if (at != null) {
         // Coming from a search result: show that moment, marked.
         const all = [...body.querySelectorAll(".tr-row")];
@@ -1028,6 +1049,54 @@ async function renderSession(main, id, tab, at) {
   if (writing) return drawEditor(body, s);
   if (s.notes) { body.innerHTML = `<div class="prose">${markdown(s.notes)}</div>`; return; }
   body.innerHTML = emptyNotes(s);
+}
+
+// Marks the line being played, and keeps it in view while it is being followed.
+function followAudio(body, at) {
+  const audio = $("#audio"), rows = [...body.querySelectorAll(".tr-row")];
+  const starts = rows.map((el) => Number(el.dataset.start));
+  let now = null;
+  if (at != null) audio.addEventListener("loadedmetadata", () => { if (audio.paused) audio.currentTime = at; }, { once: true });
+  audio.addEventListener("timeupdate", () => {
+    if (audio.paused && !now) return;
+    let i = starts.length - 1;
+    while (i > 0 && starts[i] > audio.currentTime + 0.05) i--;
+    const row = rows[i];
+    if (row === now) return;
+    const box = now && now.getBoundingClientRect();
+    const watching = !box || (box.bottom > 0 && box.top < innerHeight);
+    if (now) now.classList.remove("now");
+    row.classList.add("now");
+    now = row;
+    if (watching && !audio.paused) row.scrollIntoView({ block: "nearest" });
+  });
+  audio.addEventListener("error", () => toast("This recording could not be played."));
+}
+
+function playFrom(row) {
+  const audio = $("#audio");
+  if (!audio) return;
+  audio.currentTime = Number(row.dataset.start);
+  audio.play().catch(() => {});  // its error event says what went wrong
+}
+
+async function downloadPdf(id) {
+  toast("Making the PDF…");
+  const url = `/api/sessions/${encodeURIComponent(id)}/download?kind=`;
+  let res;
+  try { res = await fetch(`${url}pdf`); } catch { return toast("NoteTaker is not running."); }
+  if (!res.ok) {
+    if (res.status !== 503) return toast("Could not make the PDF.");
+    return toast("No browser here could make the PDF. Open the page and choose Print, then Save as PDF.",
+      { label: "Open", run: () => window.open(`${url}html`, "_blank", "noopener") });
+  }
+  const name = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get("Content-Disposition") || "");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = name ? decodeURIComponent(name[1]) : "notes.pdf";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast("PDF saved to your downloads");
 }
 
 function drawEditor(body, s) {
@@ -1082,6 +1151,9 @@ async function saveRename() {
 }
 
 async function deleteClass(s) {
+  // Windows will not move a recording that is still open in the player.
+  const audio = $("#audio");
+  if (audio) { audio.pause(); audio.removeAttribute("src"); audio.load(); }
   try {
     await changeClass(s.id, "delete");
     S.sessions = S.sessions.filter((x) => x.id !== s.id);
@@ -1310,6 +1382,8 @@ function drawSettings(main) {
       ${row("auto_update", "Check for updates when NoteTaker starts", "", updates)}
       <h2 class="set-title">This computer</h2>
       ${row("", "Check that everything works", "The microphone, system audio and the notes writer.", `<button class="btn" data-action="check"${busy() ? " disabled" : ""}>Check this computer</button>`)}
+      ${row("", "Free up space", `Recordings of finished classes older than ${settings.cleanup.days} days. Their notes and transcripts stay.`,
+        settings.cleanup.count ? `<button class="btn" data-action="cleanup"${busy() ? " disabled" : ""}>Delete ${settings.cleanup.count === 1 ? "1 recording" : `${settings.cleanup.count} recordings`} · ${fileSize(settings.cleanup.bytes)}</button>` : '<p class="hint">Nothing to clean up.</p>')}
       ${row("", "Your classes are kept in", "Recordings, transcripts and notes. Nothing is uploaded.", `<span class="path">${esc(settings.dataDir)}</span>`)}
     </div></section>`;
 }
@@ -1389,6 +1463,7 @@ function onJobChange(prev, job) {
 document.addEventListener("click", async (ev) => {
   const play = ev.target.closest(".play[data-href]");
   if (play) { ev.preventDefault(); window.open(play.dataset.href, "_blank", "noopener,noreferrer"); return; }
+  const link = ev.target.closest(".menu a"); if (link) link.closest(".menu").open = false;
   const t = ev.target.closest("[data-mode],[data-minutes],[data-subject],[data-action],[data-tab],[data-set],[data-theme-choice]");
   if (!t || t.disabled) return;
   if (t.dataset.set) { saveSetting(t.dataset.set, t.dataset.set === "class_minutes" ? Number(t.dataset.value) : t.dataset.value); return; }
@@ -1430,6 +1505,11 @@ document.addEventListener("click", async (ev) => {
     editing.draft = detailCache.get(editing.id)?.previous || editing.draft;
     $("#edit-text").value = editing.draft;
     toast("Press Save to keep this version");
+  } else if (a === "pdf" && r.name === "session") {
+    downloadPdf(r.id);
+  } else if (a === "cleanup") {
+    const c = settings.cleanup;
+    if (confirm(`Delete ${c.count === 1 ? "1 recording" : `${c.count} recordings`} (${fileSize(c.bytes)})? The notes and transcripts stay, but you can no longer listen to these classes.`)) startJob({ kind: "cleanup" });
   } else if (a === "rename" && r.name === "session") {
     startRename(detailCache.get(r.id));
   } else if (a === "rename-cancel") {
@@ -1454,6 +1534,11 @@ document.addEventListener("submit", (ev) => {
   if (run) { ev.preventDefault(); run(); }
 });
 document.addEventListener("input", (ev) => { if (ev.target.id === "edit-text" && editing) editing.draft = ev.target.value; });
+// A line of the transcript plays from there, unless its text is being selected.
+document.addEventListener("click", (ev) => {
+  const row = ev.target.closest(".can-play .tr-row");
+  if (row && !String(getSelection())) playFrom(row);
+});
 // A menu closes on a click elsewhere, or with Escape.
 document.addEventListener("click", (ev) => { document.querySelectorAll(".menu[open]").forEach((m) => { if (!m.contains(ev.target)) m.open = false; }); });
 document.addEventListener("keydown", (ev) => {

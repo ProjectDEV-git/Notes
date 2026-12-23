@@ -76,8 +76,12 @@ still written.
 ![Recording: a large timer, time left, and the last lines heard](docs/images/recording.png)
 
 **Reading notes.** Switch between the notes and the full transcript, copy the
-notes, or download them as a file. Notes from a video show when each point was
+notes, or **Download** them as a PDF to print or send, or as a text file. Notes from a video show when each point was
 said; click the time to replay that moment.
+
+**Listening back.** The **Transcript** has the recording above it. Click any
+line to hear that moment; the line being played is marked as it goes. Opening
+a search result starts you at the right place.
 
 **Correcting notes.** Something misheard? Press **Edit**, fix it, and
 **Save**. You can check the transcript half-way and come back to what you
@@ -110,7 +114,9 @@ for [Anki](https://apps.ankiweb.net/).
 **Settings** (bottom left) holds the choices you would otherwise make every
 time: the usual class length, who the notes are written for, and the language
 to write them in, plus the theme. Under *Advanced*: the notes writer model,
-the graphics card, and the startup update check. The terminal uses the same
+the graphics card, and the startup update check. **Free up space** deletes the
+recordings of finished classes older than 30 days, after showing how much that
+is; their notes and transcripts stay. The terminal uses the same
 settings, so `notes class` records for the length you chose there. A variable
 you set yourself, such as `NOTES_CLASS_MINUTES`, still wins, and the page says
 so. They are kept in `~/.config/notetaker/settings.json`.
