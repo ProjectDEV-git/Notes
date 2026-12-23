@@ -277,6 +277,34 @@ class _WindowLink:
         return now - self._changed > self.GRACE_SECONDS
 
 
+class _PlainAlerts:
+    """Says each problem once when there is no live panel to show it in.
+
+    The NoteTaker window runs recordings this way and shows every line that
+    starts with "warning:", so a silent microphone is noticed in class and not
+    at home.
+    """
+
+    def __init__(self) -> None:
+        self._said: set[str] = set()
+
+    def _say(self, message: str) -> None:
+        if message in self._said:
+            return
+        self._said.add(message)
+        # One unwrapped line, printed as it is: errors may contain [brackets].
+        line = "warning: " + " ".join(message.split())
+        if console:
+            console.print(line, markup=False, soft_wrap=True, highlight=False)
+        else:
+            print(line)
+
+    def show(self, state) -> None:
+        for message in (state.silent_input, state.error):
+            if message:
+                self._say(message)
+
+
 def cmd_record(args: argparse.Namespace) -> int:
     config.ensure_dirs()
 
@@ -313,7 +341,7 @@ def cmd_record(args: argparse.Namespace) -> int:
     if later:
         echo("[dim]recording sound only. Write the notes afterwards with: notes catchup[/dim]")
     else:
-        echo(f"[dim]loading {args.model} model...[/dim]")
+        echo(f"[dim]the {args.model} speech model loads while the class is being recorded[/dim]")
     try:
         pipeline.start()
     except (AudioError, ValueError, OSError, ImportError) as exc:
@@ -361,7 +389,9 @@ def cmd_record(args: argparse.Namespace) -> int:
                     stopping.wait(0.25)
         else:
             echo(f"recording from {label}. Press Ctrl-C to stop.")
+            alerts = _PlainAlerts()
             while not stopping.is_set():
+                alerts.show(pipeline.state)
                 left = remaining()
                 if (left is not None and left <= 0) or pipeline.state.capture_stopped:
                     break
@@ -398,9 +428,12 @@ def cmd_record(args: argparse.Namespace) -> int:
         if not drained:
             # The chunks are still on disk, so this is recoverable. Say so
             # rather than leaving the student thinking the class was lost.
+            why = ("part of the class could not be transcribed"
+                   if pipeline.state.error else "transcription did not finish in time")
             echo(
-                f"[yellow]transcription did not finish in time[/yellow] "
-                f"({pipeline.state.undrained_chunks} chunks left). Nothing is lost.\n"
+                f"[yellow]{why}[/yellow] "
+                f"({pipeline.state.undrained_chunks} chunks left). Nothing is lost: "
+                "the whole recording is saved.\n"
                 f"[dim]Finish it later with:  notes catchup[/dim]"
             )
 
@@ -421,7 +454,11 @@ def cmd_record(args: argparse.Namespace) -> int:
         return 0
 
     if not segments:
-        echo("[yellow]no speech detected, skipping summary[/yellow]")
+        if drained:
+            echo("[yellow]no speech detected, skipping summary[/yellow]")
+        else:
+            echo("[yellow]nothing is transcribed yet, but the sound is saved.[/yellow] "
+                 "Write the notes with:  notes catchup")
         return 0
 
     if args.no_summary:
@@ -846,6 +883,15 @@ def _import_playlist(args: argparse.Namespace, playlist, language: str | None) -
 # --------------------------------------------------------------------------
 # list / show / export
 # --------------------------------------------------------------------------
+def _audio_length(session: store.Session) -> float:
+    from .audio import wav_duration
+
+    try:
+        return wav_duration(session.audio_path)
+    except Exception:
+        return 0.0
+
+
 def cmd_catchup(args: argparse.Namespace) -> int:
     """Finish every class that was recorded but never written up.
 
@@ -910,10 +956,11 @@ def cmd_catchup(args: argparse.Namespace) -> int:
                     )
                     failed += 1
                     continue
-                # A session recorded with --later has no detected language yet.
+                # A session recorded with --later has no detected language yet,
+                # and one cut off by a crash has no length either.
                 store.finish_session(
                     session.id,
-                    duration=session.duration,
+                    duration=session.duration or _audio_length(session),
                     language=transcriber.language,
                 )
                 session = store.get_session(session.id) or session

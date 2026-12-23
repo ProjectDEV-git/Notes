@@ -841,6 +841,7 @@ function renderJob(main) {
       <div class="timer" data-tick="timer">${clock(e)}</div>
       <div class="job-sub" data-tick="sub">${recordSub(job, e)}</div>
       ${job.limit ? `<div class="bar"><i data-tick="bar" style="width:${pct}%"></i></div>` : ""}
+      ${(job.alerts || []).map((a) => `<div class="warn-line" role="alert">${icon("alert")}<span>${esc(a)}</span></div>`).join("")}
       ${!job.later ? `<div class="heard"><h2>Heard so far</h2>${heard || '<p class="muted">Listening…</p>'}</div>` : ""}
       <div class="actions"><button class="btn danger lg" data-action="stop">Stop recording</button></div>
     </section>`;
@@ -973,6 +974,7 @@ function emptyNotes(s) {
   if (running && (S.job.session === s.id || S.job.kind === "catchup")) {
     return `<div class="empty"><span class="spinner"></span><h2>Writing these notes now</h2><p>They will appear here when they are ready.</p></div>`;
   }
+  if (s.recording) return `<div class="empty"><h2>Still being recorded</h2><p>The notes are written when the class ends.</p></div>`;
   let why;
   if (!s.complete) why = "This recording was interrupted, but what was saved can still be written up.";
   else if (s.partial) why = "Transcription could not keep up during class. NoteTaker will redo it from the full recording.";
@@ -1230,7 +1232,7 @@ async function poll() {
 // What the job view shows, without the clock: re-render only when it changes,
 // so a log being read does not jump back to the top every second.
 function jobKey(j) {
-  return j ? [j.id, j.status, j.stopping, j.session, j.log.length, j.log[j.log.length - 1], (j.heard || []).join("|")].join("\u0000") : "";
+  return j ? [j.id, j.status, j.stopping, j.session, j.log.length, j.log[j.log.length - 1], (j.heard || []).join("|"), (j.alerts || []).length].join("\u0000") : "";
 }
 
 function onJobChange(prev, job) {

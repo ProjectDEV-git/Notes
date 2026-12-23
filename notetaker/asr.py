@@ -119,6 +119,15 @@ def dedupe_overlap(
 # --------------------------------------------------------------------------
 # Transcriber
 # --------------------------------------------------------------------------
+def check_model_name(model_name: str) -> None:
+    """Refuse a model that could never write down a Thai class."""
+    if model_name.endswith(".en"):
+        raise ValueError(
+            f"{model_name!r} is English-only and cannot transcribe Thai. "
+            "Use a multilingual model such as 'small'."
+        )
+
+
 class Transcriber:
     """faster-whisper wrapper with language locking and overlap dedupe."""
 
@@ -130,11 +139,7 @@ class Transcriber:
         compute_type: str = config.COMPUTE_TYPE,
         cpu_threads: int = config.CPU_THREADS,
     ) -> None:
-        if model_name.endswith(".en"):
-            raise ValueError(
-                f"{model_name!r} is English-only and cannot transcribe Thai. "
-                "Use a multilingual model such as 'small'."
-            )
+        check_model_name(model_name)
         self.model_name = model_name
         self.forced_language = language
         # Why the graphics card was not used, when there is one. Only for

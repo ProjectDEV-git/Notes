@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import time
 import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -49,6 +50,13 @@ CREATE TABLE IF NOT EXISTS sessions (
 """,
 ]
 SCHEMA_VERSION = len(_MIGRATIONS)
+
+# A recording touches this file in its class folder every few seconds, so other
+# NoteTaker processes know to keep their hands off. A file rather than a
+# process id: it works the same on every platform, and a crash or a flat
+# battery simply lets it go stale.
+RECORDING_MARKER = "recording"
+RECORDING_STALE_SECONDS = 60.0
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
@@ -119,6 +127,15 @@ class Session:
         if not self.chunks_dir.is_dir():
             return False
         return any(self.chunks_dir.glob("chunk_*.wav"))
+
+    @property
+    def is_recording(self) -> bool:
+        """True while some NoteTaker process is still recording this class."""
+        try:
+            touched = (self.directory / RECORDING_MARKER).stat().st_mtime
+        except OSError:
+            return False
+        return time.time() - touched < RECORDING_STALE_SECONDS
 
     @property
     def is_complete(self) -> bool:
@@ -329,6 +346,10 @@ def pending_sessions(db_path: Path | None = None) -> list[Session]:
     """
     pending = []
     for session in list_sessions(db_path=db_path):
+        # Still being recorded, perhaps in another terminal: catching up on it
+        # now would delete the sound it is waiting to transcribe.
+        if session.is_recording:
+            continue
         # A class whose transcription was cut short still needs finishing even
         # if notes exist: those notes only cover the part that was transcribed.
         if session.has_notes and session.notes_path.exists() and not session.transcript_is_partial:
@@ -363,6 +384,7 @@ def audio_to_free(older_than_days: float, db_path: Path | None = None,
         if (
             started <= cutoff
             and session.id not in pending
+            and not session.is_recording
             and session.audio_path.exists()
             and session.has_notes
             and session.notes_path.exists()

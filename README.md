@@ -47,8 +47,9 @@ You do not need to know Python or any command-line options:
 4. Click **New notes**, pick the subject and how long the class is, and press
    **Start recording**.
 
-The first recording downloads the speech model (about 500 MB), so allow a few
-minutes before the first class. A small terminal window opens alongside the
+The first recording downloads the speech model (about 500 MB). The sound is
+recorded from the first second either way; the transcript catches up once the
+model is ready. A small terminal window opens alongside the
 browser: leave it open while NoteTaker is in use.
 
 Prefer typing? Everything works from the terminal too, exactly as before:
@@ -67,7 +68,8 @@ stops by itself.
 
 **While it records** you see how long it has been going, how long is left,
 and the last few things it heard, so you know the microphone is working
-without looking at a single setting. **Stop recording** finishes the same
+without looking at a single setting. If the microphone is silent, or something
+goes wrong with the transcript, it says so there and then. **Stop recording** finishes the same
 careful way as Ctrl-C: the end of the class is transcribed and the notes are
 still written.
 
@@ -205,8 +207,11 @@ notes catchup    # after school: transcribes and writes up everything
 `notes catchup` is also the recovery path. If Ollama was not running, or
 transcription could not keep up and stopped part-way, the class is picked up
 here rather than lost: a transcript that was cut short is redone from the full
-recording, so you get the whole class and not just the start. The menu tells
-you when classes are waiting.
+recording, so you get the whole class and not just the start. The same goes for
+a class where the speech model failed part-way: it stays on the waiting list,
+and its recording is never cleaned up, until all of it is written up. A class
+that is still being recorded is left alone. The menu tells you when classes are
+waiting.
 
 In the window, turn on **Write the notes later** before you start recording,
 then press **Write up** at the top of the class list when you get home.

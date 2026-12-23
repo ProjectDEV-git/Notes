@@ -152,6 +152,8 @@ class Job:
         self.request = request
         self.started = time.time()
         self.log: deque[str] = deque(maxlen=LOG_LINES)
+        # Kept apart from the log, so a problem early in class stays visible.
+        self.alerts: list[str] = []
         self.status = "running"
         self.returncode: int | None = None
         self.stop_requested = False
@@ -220,6 +222,8 @@ class Job:
             line = line.rstrip()
             if line:
                 self.log.append(line)
+                if line.startswith("warning: ") and len(self.alerts) < 5:
+                    self.alerts.append(line.removeprefix("warning: "))
         self.returncode = self._proc.wait()
         self._stop_file.unlink(missing_ok=True)
         self._alive_file.unlink(missing_ok=True)
@@ -292,6 +296,7 @@ class Job:
             "returncode": self.returncode,
             "session": self.session_id,
             "heard": heard,
+            "alerts": list(self.alerts),
             "log": list(self.log)[-60:],
             "command": "notes " + " ".join(a for a in self.argv if a != "--plain"),
         }
@@ -348,6 +353,7 @@ def session_summary(session: store.Session, pending_ids: set[str]) -> dict:
         "hasNotes": session.has_notes and session.notes_path.exists(),
         "pending": session.id in pending_ids,
         "complete": session.is_complete,
+        "recording": session.is_recording,
     }
 
 
