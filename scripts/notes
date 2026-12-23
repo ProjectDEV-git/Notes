@@ -192,6 +192,7 @@ notes last       show the notes from your last class
 notes all        list every class
 notes search X   find where X was said, in every class
 notes quiz       practise with questions from your last class's notes
+notes quiz --due  practise what is due today, from every class
 notes cleanup    free space: delete old recordings, keep the notes
 notes rename X NEW  give a class another name
 notes delete X   delete a class (notes undelete brings it back)

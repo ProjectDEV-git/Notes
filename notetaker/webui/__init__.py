@@ -518,36 +518,69 @@ def search_results(query: str) -> dict:
     }
 
 
-def quiz_cards(session: store.Session) -> tuple[list, bool]:
-    """(cards, written): the saved practice questions, or failing that the
-    'words to know' flashcards, which need no model and are made on the spot."""
-    from .. import quiz
+def cards_view(deck: list) -> list[dict]:
+    """Practice cards as the window shows them, each with its own class."""
+    from ..video import parse_time
 
-    saved = quiz.load(session.directory)
-    if saved is not None:
-        return saved, True
-    if not session.notes_path.exists():
-        return [], False
-    markdown = session.notes_path.read_text(encoding="utf-8")
-    return quiz.build(markdown, session.language, use_model=False), False
+    links: dict = {}
+    out = []
+    for item in deck:
+        session, card = item.session, item.card
+        if session.id not in links:
+            links[session.id] = _video_link(session)[0]
+        url = None
+        if links[session.id] and card.time:
+            try:
+                url = links[session.id](parse_time(card.time))
+            except ValueError:
+                url = None
+        out.append({
+            "id": item.id, "question": card.question, "answer": card.answer,
+            "kind": card.kind, "time": card.time, "link": url, "due": item.is_due(),
+            "session": session.id, "title": session.title, "started": session.started_at,
+        })
+    return out
 
 
 def quiz_view(session: store.Session) -> dict:
-    from ..video import parse_time
+    from .. import practice, quiz
 
-    cards, written = quiz_cards(session)
-    link, offset = _video_link(session)
-    out = []
-    for card in cards:
-        url = None
-        if link and card.time:
-            try:
-                url = link(parse_time(card.time))
-            except ValueError:
-                url = None
-        out.append({"question": card.question, "answer": card.answer,
-                    "kind": card.kind, "time": card.time, "link": url})
-    return {"cards": out, "written": written, "hasNotes": session.notes_path.exists()}
+    _, written = quiz.cards_for(session)
+    return {"cards": cards_view(practice.class_cards(session)), "written": written,
+            "hasNotes": session.notes_path.exists()}
+
+
+def practise_view() -> dict:
+    """Every subject there is something to practise in."""
+    from .. import practice
+
+    subjects = practice.subjects()
+    return {"subjects": subjects, "due": sum(s["due"] for s in subjects),
+            "deckSize": practice.DECK_SIZE}
+
+
+def practise_deck(subject: str | None, everything: bool) -> dict:
+    """One sitting: what is due, or with `everything` a whole subject."""
+    from .. import practice
+
+    cards = practice.all_cards(subject) if everything else practice.due_cards(subject)
+    chosen = cards if everything else cards[:practice.DECK_SIZE]
+    return {"cards": cards_view(chosen), "waiting": len(cards) - len(chosen)}
+
+
+def record_answer(body: dict) -> dict:
+    from .. import practice
+
+    session = store.get_session(str(body.get("session") or ""))
+    if session is None:
+        raise KeyError("that class no longer exists")
+    if not isinstance(body.get("right"), bool):
+        raise ValueError("say whether the answer was right")
+    card = body.get("card")
+    # Only a card of this class: anything else would fill its file with junk.
+    if card not in {c.id for c in practice.class_cards(session)}:
+        raise KeyError("that card is not in the notes any more")
+    return practice.record(session, card, body["right"])
 
 
 _models_cache: dict = {"at": 0.0, "names": []}
@@ -807,6 +840,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(search_results(query))
         if route == ["settings"]:
             return self._json(settings_view())
+        if route == ["practise"]:
+            return self._json(practise_view())
+        if route == ["practise", "deck"]:
+            asked = parse_qs(url.query)
+            return self._json(practise_deck(asked.get("subject", [None])[0], "all" in asked))
         if route == ["job"]:
             job = self.jobs.current
             return self._json({"job": job.to_json() if job else None})
@@ -854,7 +892,7 @@ class Handler(BaseHTTPRequestHandler):
             if route[2:] == ["quiz", "anki"]:
                 from .. import quiz
 
-                cards, _ = quiz_cards(session)
+                cards, _ = quiz.cards_for(session)
                 if not cards:
                     return self._error("no practice questions yet", 404)
                 return _attachment(self, quiz.to_anki(cards, session.title),
@@ -900,6 +938,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error(str(exc))
             except OSError as exc:
                 return self._error(f"could not save settings: {exc}", 500)
+        if self.path == "/api/practise":
+            try:
+                return self._json(record_answer(body))
+            except KeyError as exc:
+                return self._error(str(exc.args[0]), 404)
+            except ValueError as exc:
+                return self._error(str(exc))
+            except OSError as exc:
+                return self._error(f"could not save your answer: {exc}", 500)
         parts = [unquote(p) for p in self.path.strip("/").split("/")]
         if (len(parts) == 4 and parts[:2] == ["api", "sessions"]
                 and parts[3] in ("rename", "delete", "restore", "notes")):

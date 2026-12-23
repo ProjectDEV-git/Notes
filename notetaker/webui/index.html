@@ -365,6 +365,23 @@ mark { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(
 .deck .actions .kbd { margin-left: 4px; }
 .btn.good { background: color-mix(in srgb, var(--ok) 12%, var(--panel)); border-color: color-mix(in srgb, var(--ok) 45%, var(--line-2)); }
 .btn.good:hover { border-color: var(--ok); }
+.card-class { display: inline-block; margin-top: 22px; font-size: 13px; color: var(--ink-3); text-decoration: none; }
+.card-class:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.due-card { margin-top: 30px; padding: 22px 24px; border: 1px solid var(--line); border-radius: 16px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.due-card .grow { flex: 1; min-width: 200px; }
+.due-card b { display: block; font-size: 18px; letter-spacing: -0.01em; }
+.due-card span { color: var(--ink-3); font-size: 14px; }
+.subjects { margin-top: 12px; }
+.subject { display: flex; align-items: center; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.subject:last-child { border-bottom: 0; }
+.subject .grow { flex: 1; min-width: 0; }
+.subject b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.subject .grow span { font-size: 13px; color: var(--ink-3); }
+.side-link { display: flex; align-items: center; gap: 8px; margin: 0 16px 6px; padding: 8px 12px; border-radius: 8px; text-decoration: none; font-weight: 500; color: var(--ink-2); }
+.side-link:hover { background: var(--hover); color: var(--ink); }
+.side-link[aria-current="page"] { background: var(--select); color: var(--ink); }
+.side-link .grow { flex: 1; }
+.side-link .count { font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .score { font-size: 44px; font-weight: 650; letter-spacing: -0.03em; margin: 18px 0 4px; font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------ settings */
@@ -443,6 +460,7 @@ mark { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(
       </label>
     </div>
     <div id="notices"></div>
+    <div id="practise-link"></div>
     <nav class="list" id="list"></nav>
     <div class="side-foot" id="foot"></div>
   </aside>
@@ -644,7 +662,8 @@ function markdown(src) {
 }
 
 /* ================================================================ routing */
-// #/s/<id>[/transcript[/<seconds>] | /practise], #/search/<words>, #/settings
+// #/s/<id>[/transcript[/<seconds>] | /practise], #/search/<words>, #/settings,
+// #/practise[/due | /subject/<name>[/all]]
 function route() {
   const h = location.hash.replace(/^#\/?/, "");
   if (h.startsWith("s/")) {
@@ -652,6 +671,12 @@ function route() {
     return { name: "session", id: decodeURIComponent(id), tab: tab || "notes", at: at === undefined ? null : Number(at) };
   }
   if (h.startsWith("search/")) return { name: "search", q: decodeURIComponent(h.slice(7)) };
+  if (h === "practise") return { name: "practise", deck: null };
+  if (h.startsWith("practise/")) {
+    // due | subject/<key> | subject/<key>/all
+    const [kind, key, all] = h.slice(9).split("/");
+    return { name: "practise", deck: h.slice(9), subject: kind === "subject" ? decodeURIComponent(key || "") : null, all: all === "all" };
+  }
   if (h === "new") return { name: "new" };
   if (h === "job") return { name: "job" };
   if (h === "settings") return { name: "settings" };
@@ -686,6 +711,10 @@ function renderSide() {
     </button>`;
   }
   $("#notices").innerHTML = notices;
+
+  const p = S.practise;
+  $("#practise-link").innerHTML = p && p.subjects.length
+    ? `<a class="side-link" href="#/practise"${r.name === "practise" ? ' aria-current="page"' : ""}>${icon("cards")}<span class="grow">Practise</span>${p.due ? `<span class="count">${p.due} due</span>` : ""}</a>` : "";
 
   // The list, grouped by day.
   const typed = $("#search").value.trim();
@@ -734,8 +763,10 @@ function render() {
   // Something finishing in the background must not wipe out half-typed text.
   if (r.name === "session" && main.dataset.session === r.id &&
       ($("#rename-form") || (r.tab === "transcript" && $("#audio") && !$("#audio").paused) || (editing && r.tab === "notes" && $("#editor")))) return;
+  if (r.name === "practise" && $("#deck-body") && quizHere()) return;
   if (r.name === "session") return renderSession(main, r.id, r.tab, r.at);
   if (r.name === "search") return renderSearch(main, r.q);
+  if (r.name === "practise") return r.deck ? renderDeck(main, r) : renderSubjects(main);
   if (r.name === "settings") return renderSettings(main);
   if (r.name === "job") return renderJob(main);
   if (r.name === "new") return renderNew(main);
@@ -1117,6 +1148,7 @@ async function changeClass(id, action, body) {
   detailCache.delete(id);
   if (data.id) detailCache.set(id, data);
   schedulePoll(0);  // the list shows it too
+  refreshPractise();
   return data;
 }
 
@@ -1246,8 +1278,77 @@ function shuffled(list) {
   return a;
 }
 
+// What is due comes first, so stopping half-way still did the useful part.
 function startQuiz(id, cards) {
-  quiz = { id, all: cards, order: shuffled(cards), i: 0, shown: false, right: [], wrong: [] };
+  quiz = { id, all: cards, order: [...shuffled(cards.filter((c) => c.due)), ...shuffled(cards.filter((c) => !c.due))],
+           i: 0, shown: false, right: [], wrong: [] };
+}
+
+// The next deck waits for this, or it would bring the last card straight back.
+let lastAnswer = null;
+
+// Which quiz the page is showing: a class's own, or a deck from several.
+function quizHere() {
+  const r = route();
+  const id = r.name === "session" && r.tab === "practise" ? r.id : r.name === "practise" && r.deck ? `deck:${r.deck}` : null;
+  return quiz && quiz.id === id ? quiz : null;
+}
+
+async function refreshPractise() {
+  try { S.practise = await api("/api/practise"); renderSide(); } catch { /* the poll says when it is not running */ }
+}
+
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+async function renderSubjects(main) {
+  const head = `${backBtn()}<h1 class="h1">Practise</h1>
+    <p class="lede">What you get right comes back later and later. What you miss comes back tomorrow.</p>`;
+  if (!S.practise) main.innerHTML = `<section class="view">${head}<div style="margin-top:28px"><span class="spinner"></span></div></section>`;
+  await refreshPractise();
+  const r = route();
+  if (r.name !== "practise" || r.deck || !S.practise) return;
+  const { subjects, due, deckSize } = S.practise;
+  if (!subjects.length) {
+    main.innerHTML = `<section class="view">${head}<div class="empty"><h2>No cards yet</h2><p>Open a class that has notes, choose Practise, and NoteTaker writes the questions.</p></div></section>`;
+    return;
+  }
+  const today = due
+    ? `<div class="due-card"><div class="grow"><b>${plural(due, "card")} due today</b><span>${due > deckSize ? `${deckSize} at a time, the oldest first.` : "From every subject, mixed."}</span></div>
+        <a class="btn primary" href="#/practise/due">Start</a></div>`
+    : `<div class="due-card"><div class="grow"><b>Nothing is due today</b><span>Come back tomorrow, or go over a whole subject below.</span></div></div>`;
+  const rows = subjects.map((x) => {
+    const hash = `#/practise/subject/${encodeURIComponent(x.key)}`;
+    const next = !x.due && x.next ? parseDate(`${x.next}T12:00`) : null;
+    const when = x.due ? `${x.due} due` : next ? `next on ${next.toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : "";
+    return `<div class="subject"><div class="grow"><b>${esc(x.title)}</b><span>${[plural(x.classes, "class", "classes"), plural(x.cards, "card"), when].filter(Boolean).join(" · ")}</span></div>
+      ${x.due ? `<a class="btn" href="${hash}" aria-label="Practise what is due in ${esc(x.title)}">Practise</a>` : ""}
+      <a class="btn ghost" href="${hash}/all" aria-label="Practise every card in ${esc(x.title)}">All cards</a></div>`;
+  }).join("");
+  main.innerHTML = `<section class="view">${head}${today}<h2 class="set-title">Subjects</h2><div class="subjects">${rows}</div></section>`;
+}
+
+async function renderDeck(main, r, fresh) {
+  const id = `deck:${r.deck}`;
+  const subject = r.subject === null ? null : (S.practise?.subjects || []).find((x) => x.key === r.subject);
+  const title = r.subject === null ? "Due today" : (subject ? subject.title : r.subject);
+  main.innerHTML = `<section class="view">${backBtn()}<div class="eyebrow"><a href="#/practise">Practise</a></div><h1 class="h1">${esc(title)}</h1><div id="deck-body"><span class="spinner" style="margin-top:28px"></span></div></section>`;
+  if (fresh || !quiz || quiz.id !== id || quiz.i >= quiz.order.length) {
+    const query = [r.subject === null ? "" : `subject=${encodeURIComponent(r.subject)}`, r.all ? "all=1" : ""].filter(Boolean).join("&");
+    let data;
+    await lastAnswer;
+    try { data = await api(`/api/practise/deck?${query}`); }
+    catch (e) { $("#deck-body").innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+    const now = route();
+    if (now.name !== "practise" || now.deck !== r.deck) return;
+    startQuiz(id, data.cards);
+    quiz.waiting = data.waiting;
+  }
+  const body = $("#deck-body");
+  if (!quiz.all.length) {
+    body.innerHTML = `<div class="empty"><h2>Nothing is due here today</h2><p>Cards come back when it is time to see them again.</p><a class="btn" href="#/practise">All subjects</a></div>`;
+    return;
+  }
+  drawQuiz();
 }
 
 async function renderPractise(body, s) {
@@ -1262,7 +1363,8 @@ async function renderPractise(body, s) {
   catch (e) { body.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
   const r = route();
   if (r.name !== "session" || r.id !== s.id || r.tab !== "practise") return;
-  if (!quiz || quiz.id !== s.id || quiz.all.length !== data.cards.length) startQuiz(s.id, data.cards);
+  const ids = (cards) => cards.map((c) => c.id).join();
+  if (!quiz || quiz.id !== s.id || ids(quiz.all) !== ids(data.cards)) startQuiz(s.id, data.cards);
   quiz.written = data.written;
   drawPractise(body, s);
 }
@@ -1282,19 +1384,28 @@ function drawPractise(body, s) {
       ${offline}<button class="btn primary" data-action="quiz-make"${blocked}>Write practice questions</button></div></div>`;
     return;
   }
-  const upsell = !quiz.written ? `<div class="callout"><p>These flashcards come from the words to know. Add a question for every key idea too.</p>${offline}
-      <button class="btn" data-action="quiz-make"${blocked}>Write practice questions</button></div>` : "";
+  quiz.above = bar + (!quiz.written ? `<div class="callout"><p>These flashcards come from the words to know. Add a question for every key idea too.</p>${offline}
+      <button class="btn" data-action="quiz-make"${blocked}>Write practice questions</button></div>` : "");
+  drawQuiz();
+}
 
+// The card itself, for a class or a deck.
+function drawQuiz() {
+  const body = $("#doc-body") || $("#deck-body");
+  const mixed = quiz.id.startsWith("deck:");
+  const above = quiz.above || "";
   if (quiz.i >= quiz.order.length) {
     const got = quiz.right.length, of = quiz.order.length, missed = quiz.wrong.length;
-    body.innerHTML = `<div class="practise">${bar}${upsell}<div class="deck" style="text-align:center">
+    const later = missed ? "What you missed comes back tomorrow." : "They come back when it is time to see them again.";
+    body.innerHTML = `<div class="practise">${above}<div class="deck" style="text-align:center">
       <div class="deck-top" style="justify-content:center">Finished</div>
       <div class="score">${got} / ${of}</div>
-      <p class="card-hint">${got === of ? "Every one. Well done." : got >= of * 0.7 ? "Nearly there." : "Read the notes once more, then try again."}</p>
+      <p class="card-hint">${got === of ? "Every one. Well done." : got >= of * 0.7 ? "Nearly there." : "Read the notes once more, then try again."} ${later}</p>
       <div class="actions" style="justify-content:center">
         ${missed ? `<button class="btn primary" data-action="quiz-missed">Practise the ${missed} I missed</button>` : ""}
-        <button class="btn${missed ? "" : " primary"}" data-action="quiz-again">Start again</button>
-        <a class="btn ghost" href="${sessionHash(s.id)}">Read the notes</a>
+        ${quiz.waiting ? `<button class="btn${missed ? "" : " primary"}" data-action="quiz-next">Next ${Math.min(quiz.waiting, S.practise?.deckSize || quiz.waiting)}</button>`
+          : `<button class="btn${missed || mixed ? "" : " primary"}" data-action="quiz-again">Start again</button>`}
+        ${mixed ? `<a class="btn ghost" href="#/practise">All subjects</a>` : `<a class="btn ghost" href="${sessionHash(quiz.id)}">Read the notes</a>`}
       </div></div></div>`;
     return;
   }
@@ -1303,12 +1414,14 @@ function drawPractise(body, s) {
   const said = card.time ? (card.link
       ? `<a class="said" href="${esc(card.link)}" target="_blank" rel="noopener noreferrer">said at ${esc(card.time)} ↗</a>`
       : `<span class="said">said at ${esc(card.time)}</span>`) : "";
-  body.innerHTML = `<div class="practise">${bar}${upsell}<div class="deck">
+  const d = parseDate(card.started);
+  const from = mixed ? `<a class="card-class" href="${sessionHash(card.session)}">From ${esc(card.title)}${d ? ` · ${esc(dayLabel(d))}` : ""}</a>` : "";
+  body.innerHTML = `<div class="practise">${above}<div class="deck">
     <div class="deck-top"><span>${quiz.i + 1} of ${quiz.order.length}</span><span>${word ? "Word to know" : "Key idea"}</span></div>
     <div class="bar"><i style="width:${(quiz.i / quiz.order.length) * 100}%"></i></div>
     <p class="card-q">${inline(card.question)}</p>
     <p class="card-hint">${word ? "What does it mean?" : "Answer in your head first."}</p>
-    ${quiz.shown ? `<div class="card-a"><p>${inline(card.answer)}</p>${said}</div>` : ""}
+    ${quiz.shown ? `<div class="card-a"><p>${inline(card.answer)}</p>${said}</div>${from}` : ""}
     <div class="actions">${quiz.shown
       ? `<button class="btn" data-action="quiz-wrong">Not yet <span class="kbd">1</span></button><button class="btn good" data-action="quiz-right">Got it <span class="kbd">2</span></button>`
       : `<button class="btn primary" data-action="quiz-show">Show answer <span class="kbd" style="color:inherit;border-color:currentColor;opacity:.6">Space</span></button>`}</div>
@@ -1316,17 +1429,20 @@ function drawPractise(body, s) {
 }
 
 function quizStep(action) {
-  const r = route();
-  const s = detailCache.get(r.id);
-  if (!quiz || !s || r.name !== "session" || r.tab !== "practise") return;
+  if (!quizHere()) return;
+  if (action === "next") return renderDeck($("#main"), route(), true);
   if (action === "show") quiz.shown = true;
   else if (action === "right" || action === "wrong") {
     if (!quiz.shown) return;
-    (action === "right" ? quiz.right : quiz.wrong).push(quiz.order[quiz.i]);
+    const card = quiz.order[quiz.i], right = action === "right";
+    (right ? quiz.right : quiz.wrong).push(card);
     quiz.i += 1; quiz.shown = false;
-  } else if (action === "again") startQuiz(quiz.id, quiz.all);
-  else if (action === "missed") { const missed = quiz.wrong; startQuiz(quiz.id, quiz.all); quiz.order = shuffled(missed); }
-  drawPractise($("#doc-body"), s);
+    card.due = false;
+    lastAnswer = api("/api/practise", { session: card.session, card: card.id, right })
+      .then(refreshPractise, (e) => toast(`That answer was not saved: ${e.message}`));
+  } else if (action === "again") { const { above, written, waiting } = quiz; startQuiz(quiz.id, quiz.all); Object.assign(quiz, { above, written, waiting }); }
+  else if (action === "missed") quiz = { ...quiz, order: shuffled(quiz.wrong), i: 0, shown: false, right: [], wrong: [] };
+  drawQuiz();
 }
 
 /* ---------------------------------------------------------------- settings */
@@ -1412,7 +1528,7 @@ async function poll() {
     const prev = S.job, first = !S.loaded;
     const data = await api("/api/state");
     Object.assign(S, data, { loaded: true, polledAt: Date.now() });
-    if (first) { render(); }
+    if (first) { render(); refreshPractise(); }
     else {
       if (onJobChange(prev, S.job)) return schedulePoll(busy() ? 1000 : 6000);
       renderSide();
@@ -1439,6 +1555,7 @@ function onJobChange(prev, job) {
   if (!finished) return false;
   // Whatever just finished may have changed any class.
   detailCache.clear();
+  refreshPractise();
   const r = route();
   if (job.kind === "quiz" && job.status === "done") {
     toast("Practice questions are ready");
@@ -1562,8 +1679,7 @@ document.addEventListener("change", (ev) => {
 });
 // Flashcards from the keyboard: Space shows the answer, 1 / 2 mark it.
 document.addEventListener("keydown", (ev) => {
-  const r = route();
-  if (r.name !== "session" || r.tab !== "practise" || !quiz) return;
+  if (!quizHere()) return;
   if (ev.target.closest("input, select, textarea") || ev.metaKey || ev.ctrlKey || ev.altKey) return;
   if ((ev.key === " " || ev.key === "Enter") && !quiz.shown && quiz.i < quiz.order.length) { ev.preventDefault(); quizStep("show"); }
   else if (quiz.shown && (ev.key === "1" || ev.key === "ArrowLeft")) quizStep("wrong");
@@ -1582,7 +1698,7 @@ window.addEventListener("hashchange", () => {
   $("#main").scrollTop = 0;
 });
 window.addEventListener("beforeunload", (ev) => { if (unsaved()) ev.preventDefault(); });
-document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { poll(); refreshPractise(); } });
 setInterval(tick, 500);
 
 render();

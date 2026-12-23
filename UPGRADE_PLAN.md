@@ -20,6 +20,23 @@ Atomic artifact publication is implemented and regression-validated:
 Durable MAP checkpoints are **not implemented** yet. Preliminary scaffolding was
 removed rather than shipping an unused cache. Model defaults and UI are unchanged.
 
+### Done since: never lose class, manage, listen back, practise
+
+Tested with stand-ins for the microphone and Ollama; live capture, real
+note-writing, macOS and Windows still need a try on a real machine.
+
+- **R4, most of it.** Recording starts before the speech model loads, and goes on
+  if the model fails. A failed chunk is tried again, then counted, and the class
+  stays on the waiting list until all of it is written up. Silence and
+  transcription trouble show in the window. *Left:* carrying on after a
+  microphone is unplugged, and warning about a filling disk.
+- **R3, one part.** A class being recorded is marked, so catch-up, cleanup and
+  delete leave it alone. *Left:* explicit states and migrations.
+- **S2, one part.** Deleting is reversible for 30 days, and notes keep the
+  version before. *Left:* SRT/VTT export and backups.
+- **D2, one part.** Rename, edit, delete, playback, PDF and cleanup are in the
+  window. Practice questions return at growing intervals, across classes.
+
 ## Tasks, dependencies, and acceptance gates
 
 | ID | Work | Depends on | Acceptance criteria |

@@ -83,6 +83,8 @@ said; click the time to replay that moment.
 line to hear that moment; the line being played is marked as it goes. Opening
 a search result starts you at the right place.
 
+![Listening back: the recording above the transcript, with the line being played marked](docs/images/listen.png)
+
 **Correcting notes.** Something misheard? Press **Edit**, fix it, and
 **Save**. You can check the transcript half-way and come back to what you
 typed. The version before is always kept, so writing the notes again never
@@ -110,6 +112,15 @@ questions** adds a question for every key idea, and **Anki** saves the cards
 for [Anki](https://apps.ankiweb.net/).
 
 ![Practising: a flashcard with its answer showing](docs/images/practise.png)
+
+**A little every day.** **Practise** in the list on the left gathers the cards
+from every class, sorted by subject. A card you get right comes back after 1
+day, then 3, 7, 14 and 30; one you miss comes back tomorrow. Press **Start**
+for today's cards from every subject mixed, 20 at most at a time, or practise
+one subject before its test. **All cards** goes through everything in it, due
+or not.
+
+![The Practise page: cards due today, and each subject with its own](docs/images/practise-all.png)
 
 **Settings** (bottom left) holds the choices you would otherwise make every
 time: the usual class length, who the notes are written for, and the language
@@ -188,6 +199,7 @@ notes last       # show the notes from your last class
 notes all        # list every class
 notes search X   # find where X was said, in every class (with video links)
 notes quiz       # practise with questions from your last class's notes
+notes quiz --due # practise what is due today, from every class
 notes cleanup    # free space: delete old recordings, keep the notes
 notes rename physics Physics week 4   # give a class another name
 notes delete X   # delete a class; notes undelete brings it back for 30 days
@@ -356,18 +368,27 @@ changing. See **[docs/LANGUAGES.md](docs/LANGUAGES.md)**.
 
 ### Practise for a test
 
-In the window, open a class and choose **Practise**. From the terminal:
+In the window, open a class and choose **Practise**, or use the **Practise**
+page for everything that is due. From the terminal:
 
 ```bash
 notes quiz                 # questions from your last class, one at a time
 notes quiz physics --list  # every question and answer, to read through
 notes quiz physics --anki  # flashcards for Anki (File > Import)
+notes quiz --due           # today's cards, from every class
+notes quiz --subject Physics        # every card from every Physics class
+notes quiz --subject Physics --due  # only the Physics cards due today
 ```
 
 Every answer is a line from your own notes, word for word: the model only
 writes the questions, so practising can never teach you something the class
 did not say. "Words to know" become flashcards without any model at all.
 Questions are saved, so the second time is instant; `--new` writes fresh ones.
+
+Answers in the terminal and in the window count towards the same schedule.
+Going round the same cards again on the same day does not push them further
+away. If you correct a note, its old question goes, and the rest keep their
+progress.
 
 ### Notes in another language
 
@@ -562,6 +583,8 @@ Recordings live in `~/.local/share/notetaker/sessions/<id>/`
 | `transcript.jsonl` | timestamped transcript, written as the class happens |
 | `notes.md` | the key ideas |
 | `notes.previous.md` | the notes before they were last changed |
+| `quiz.json` | the practice questions written for the class |
+| `practice.json` | which cards you know, and when each comes back |
 | `video.json` | for a video: its link, chapters and any `--from` offset |
 
 Deleted classes wait in `deleted/`, next to `sessions/`, for 30 days.

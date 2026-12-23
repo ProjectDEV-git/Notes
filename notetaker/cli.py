@@ -1043,9 +1043,12 @@ def _latest_with_notes() -> store.Session | None:
 
 def cmd_quiz(args: argparse.Namespace) -> int:
     """Practice questions and flashcards from a class's notes."""
-    import random
-
     from . import quiz
+
+    if args.due or args.subject:
+        if args.new:
+            return fail("--new writes questions for one class:  notes quiz CLASS --new")
+        return _quiz_deck(args)
 
     try:
         session = store.resolve_session(args.session) if args.session else _latest_with_notes()
@@ -1074,10 +1077,62 @@ def cmd_quiz(args: argparse.Namespace) -> int:
     if not cards:
         return fail("no practice questions could be made from these notes")
 
+    return _practise([(session, card) for card in cards], session.title, session.id, args)
+
+
+def _quiz_deck(args: argparse.Namespace) -> int:
+    """Cards from several classes: a subject, what is due today, or both."""
+    from . import practice
+
+    deck, title = [], "Due today" if args.due else ""
+    if args.session:
+        try:
+            chosen = [store.resolve_session(args.session)]
+        except KeyError as exc:
+            return fail(str(exc))
+    else:
+        chosen = store.list_sessions()
+    if args.subject:
+        wanted = practice.subject_key(args.subject)
+        named = [(practice.subject_key(s.title), s) for s in chosen]
+        # "physics" means the subject called that, or else every class with it
+        # in the name ("Physics week 4").
+        chosen = ([s for key, s in named if key == wanted]
+                  or [s for key, s in named if wanted in key])
+        if not chosen:
+            return fail(f"no class called {args.subject!r}. See them with:  notes all")
+        title = " · ".join(filter(None, [args.subject, title]))
+    if args.due:
+        ids = {s.id for s in chosen}
+        due = [c for c in practice.due_cards() if c.session.id in ids]
+        deck = due[:practice.DECK_SIZE]
+        if not deck:
+            if any(practice.class_cards(s) for s in chosen):
+                echo("[green]Nothing is due today.[/green] "
+                     "[dim]Cards come back when it is time to see them again.[/dim]")
+                return 0
+        elif len(due) > len(deck):
+            echo(f"[dim]{len(due)} cards are due. Here are the first {len(deck)}.[/dim]")
+    else:
+        deck = [c for s in chosen for c in practice.class_cards(s)]
+    if not deck:
+        return fail("no practice cards yet. Write some with:  notes quiz CLASS")
+    return _practise([(c.session, c.card) for c in deck], title,
+                     store.slugify(title), args, by_class=True)
+
+
+def _practise(deck: list, title: str, name: str, args: argparse.Namespace,
+              by_class: bool = False) -> int:
+    """Save, list or ask a deck of (class, card)."""
+    import random
+
+    from . import practice, quiz
+
+    cards = [card for _, card in deck]
     if args.anki is not None:
         destination = (config.user_path(args.anki) if args.anki
-                       else config.caller_dir() / f"{session.id}-flashcards.txt")
-        destination.write_text(quiz.to_anki(cards, session.title), encoding="utf-8")
+                       else config.caller_dir() / f"{name}-flashcards.txt")
+        destination.write_text(quiz.to_anki(cards, title), encoding="utf-8")
         echo(f"[green]{len(cards)} flashcards saved:[/green] {destination}\n"
              "[dim]In Anki: File > Import, then pick that file.[/dim]")
         return 0
@@ -1090,29 +1145,46 @@ def cmd_quiz(args: argparse.Namespace) -> int:
             echo(f"   {escape(card.answer)}" + (f" [dim]({card.time})[/dim]" if card.time else ""))
         return 0
 
-    from .menu import ask
+    def ask(prompt: str) -> str:
+        # Ctrl-C and Ctrl-D stop. Anything else would count a card nobody
+        # answered as missed.
+        try:
+            return input(prompt).strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return "q"
 
-    order = list(cards)
+    order = list(deck)
     if not args.in_order:
         random.shuffle(order)
-    echo(f"[bold]{escape(session.title)}[/bold]: {len(order)} questions. "
+    echo(f"[bold]{escape(title)}[/bold]: {len(order)} questions. "
          "[dim]Answer in your head, then press Enter. Type q to stop.[/dim]")
     score = asked = 0
-    for number, card in enumerate(order, start=1):
-        echo(f"\n[bold]{number}/{len(order)}.[/bold] {escape(card.question)}")
-        if ask("  (Enter to see the answer) ", "").lower() == "q":
+    missed_in = None
+    for number, (session, card) in enumerate(order, start=1):
+        source = f" [dim]({escape(session.title)})[/dim]" if by_class else ""
+        echo(f"\n[bold]{number}/{len(order)}.[/bold] {escape(card.question)}{source}")
+        if ask("  (Enter to see the answer) ") == "q":
             break
         when = f" [dim](said at {card.time})[/dim]" if card.time else ""
         echo(f"  [cyan]{escape(card.answer)}[/cyan]{when}")
-        reply = ask("  Did you get it? [y/N/q] ", "n").lower()
+        reply = ask("  Did you get it? [y/N/q] ")
         if reply == "q":
             break
         asked += 1
-        score += reply.startswith("y")
+        right = reply.startswith("y")
+        score += right
+        if not right:
+            missed_in = session
+        try:
+            practice.record(session, practice.card_id(card), right)
+        except OSError as exc:
+            echo(f"[yellow]could not save that answer: {exc}[/yellow]")
     if asked:
         echo(f"\n[green]You got {score} of {asked}.[/green]")
-        if score < asked:
-            echo(f"[dim]Read the notes again with:  notes show {session.id}[/dim]")
+        if missed_in is not None:
+            echo(f"[dim]Read the notes again with:  notes show {missed_in.id}\n"
+                 "The ones you missed come back tomorrow:  notes quiz --due[/dim]")
     return 0
 
 
@@ -1687,6 +1759,10 @@ def build_parser() -> argparse.ArgumentParser:
                           help="print every question and answer instead of asking")
     quiz_cmd.add_argument("--anki", nargs="?", const="", default=None, metavar="FILE",
                           help="save flashcards for Anki (File > Import)")
+    quiz_cmd.add_argument("--due", action="store_true",
+                          help="only cards that are due today, from every class")
+    quiz_cmd.add_argument("--subject", default=None, metavar="NAME",
+                          help="cards from every class of a subject")
     quiz_cmd.add_argument("--in-order", action="store_true", help="do not shuffle")
     quiz_cmd.add_argument("--new", action="store_true", help="write fresh questions")
     quiz_cmd.add_argument("--model", default=config.SUMMARY_MODEL, help="Ollama model")
